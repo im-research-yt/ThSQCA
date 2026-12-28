@@ -415,9 +415,10 @@ message_reuse <- function(cache, n_total) {
   if (is.null(cache) || cache$n_reused == 0L) return(invisible(NULL))
   message(cache$n_reused, " of ", n_total, " threshold settings produced the ",
           "same binarized data as an earlier setting, and its results were reused ",
-          "(the reported results are unchanged). This happens when adjacent ",
-          "thresholds are finer than the resolution of the data; see Toyoda ",
-          "(2026, Section 3.2) on choosing the sweep resolution.")
+          "(the reported results are unchanged). This happens when no case has a ",
+          "value between adjacent thresholds, for example when the thresholds are ",
+          "finer than the resolution of the data; see Toyoda (2026, Section 3.2) ",
+          "on choosing the sweep resolution.")
   invisible(NULL)
 }
 
