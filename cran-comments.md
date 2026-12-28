@@ -1,20 +1,22 @@
 ## Submission notes
 
-This is ThSQCA 2.0.9, a bug-fix release submitted 8 days after 2.0.8 (accepted on 2026-09-26). I am sorry for the short interval and for the number of recent updates.
+This is ThSQCA 2.1.0, a feature release that follows 2.0.9 by about three months. It collects the changes that I deferred while making the corrective 2.0.x releases, as I said in the comments for 2.0.9.
 
-While auditing the report and chart functions after 2.0.8, I found several defects that can silently produce wrong or empty output. The methodology paper behind the package has just been published, so more people are likely to use the package now, and I would rather not leave these defects in the CRAN version. The solutions and fit measures returned by the sweep functions (`otSweep()`, `ctSweepS()`, `ctSweepM()`, `dtSweep()`) are unchanged; the defects are in the reports, charts and helper functions:
+The solutions and fit measures (`inclS`, `covS`) returned by the sweep functions (`otSweep()`, `ctSweepS()`, `ctSweepM()`, `dtSweep()`) are unchanged. I compared 2.1.0 with 2.0.9 on 300 randomly generated analyses (4,068 threshold settings) on Linux and on 50 analyses on Windows: every result was identical, except that settings where every configuration is used are now labelled as a trivial solution instead of "No solution". The main changes are:
 
-* The "Necessity Analysis" table of `generate_report()` was computed for `Y` even when the outcome was negated (`~Y`), while the solution was computed for `~Y`.
-* `generate_report()` produced no per-combination sections for results of `ctSweepM()` and `dtSweep()`.
-* Configuration charts, `compute_fiss_core()` and `format_qca_term()` mishandled variable names that are the beginning of other names, or that contain non-ASCII characters or regular-expression characters.
-* The sweep functions reported "No solution" without any message when `QCA::minimize()` raised an error (for example for condition names with non-ASCII characters). They now warn about such names, and about settings that failed because of a QCA error. Errors that only mean that there is nothing to minimize are not reported.
+* Each summary table has two new columns, `status` and `reason`, so that settings without a solution, trivial solutions, QCA errors and time-outs can be told apart.
+* Within one call, settings that produce exactly the same binarized data reuse the first result. A large `dtSweep()` grid ran about 7 times faster with identical output.
+* The sweep functions gain a `timeout` argument (default `NULL`, no limit). With a number of seconds, `QCA::minimize()` runs in a separate process through `callr`, which is a new suggested package and is used only when `timeout` is set.
+* `dtSweep()` gains `thrX_default` and `verbose`, and `ctSweepM()` gains `verbose`.
+* The terms common to all minimal solutions are now called "common product terms" instead of "essential prime implicants", because the two can differ. `identify_common_terms()` and `extract_mode = "common"` are new; `identify_epi()` and `extract_mode = "essential"` are kept and return the same values as before.
+* Several bugs in reports and in `print()` were fixed, and the citation of the methodology paper now includes its volume and pages.
 
-Details are in NEWS.md. No new dependencies were added, and no exported function or argument was removed or renamed.
+New arguments were added at the end of the argument lists, and no exported function or argument was removed or renamed. Details are in NEWS.md.
 
 ## Test environments
 
-* Local: Windows 11 x64, R 4.6.1 (`R CMD check --as-cran` on the built tarball)
-* win-builder: R-devel (2026-09-30 r90605)
+* Local: Windows 11 x64, R 4.6.1 (`R CMD check --as-cran`)
+* Local: Ubuntu 24.04, R 4.3.3 (`R CMD check --as-cran`)
 
 ## R CMD check results
 
@@ -23,4 +25,8 @@ Details are in NEWS.md. No new dependencies were added, and no exported function
 * checking CRAN incoming feasibility ... NOTE
   Number of updates in past 6 months: 8
 
-  This is informational. The recent releases (2.0.x) were corrective releases that fixed defects found after the earlier versions were published. I do not plan further frequent updates and will batch future changes into less frequent releases.
+  This is informational. The earlier releases in this period were corrective 2.0.x releases. This release batches the remaining changes, and I plan to keep future releases infrequent.
+
+## Reverse dependencies
+
+There are currently no reverse dependencies on CRAN.
