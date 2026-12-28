@@ -943,7 +943,7 @@ print_fiss_summary <- function(result, thr_key = NULL, language = c("en", "ja"))
 
   if (language == "ja") {
     cat("=== Fiss \u30b3\u30a2/\u5468\u8fba\u5206\u985e (", fiss_threshold_label(result, thr_key, " = "), ") ===\n", sep = "")
-    cat("\u3010\u7c21\u6f54\u89e3\u3011", fc$parsim_expression, "\n")
+    cat("\u3010\u5039\u7d04\u89e3\u3011", fc$parsim_expression, "\n")
     cat("\u3010\u4e2d\u9593\u89e3\u3011", fc$interm_expression, "\n\n")
   } else {
     cat("=== Fiss Core/Peripheral Classification (", fiss_threshold_label(result, thr_key, " = "), ") ===\n", sep = "")

@@ -113,7 +113,9 @@
   pre <- res$params$pre_calibrated
   for (i in seq_len(nrow(sm))) {
     expr <- sm$expression[i]
-    if (is.na(expr) || expr == "No solution") next
+    # 2.1.0 reports settings where every configuration is used as a trivial
+    # solution (the constant 1); there is no formula to recompute.
+    if (is.na(expr) || expr %in% c("No solution", "Trivial solution (all configurations used)")) next
     thr <- .detail_thresholds(res$details[[i]], res)
     if (is.null(thr)) next
     bin <- tryCatch(.indep_binarize(dat, outcome_clean, conditions, thr$thrY, thr$thrX, pre, thr$thrX_default),
@@ -143,7 +145,7 @@
 # Order-free canonical form of an expression: literals sorted within terms,
 # terms sorted.
 .canon_expr <- function(expr) {
-  if (is.na(expr) || expr == "No solution") return(expr)
+  if (is.na(expr) || expr %in% c("No solution", "Trivial solution (all configurations used)")) return(expr)
   # extract_mode = "all" labels models ("M1: ..."), even for a unique solution.
   expr <- sub("^M[0-9]+:\\s*", "", expr)
   terms <- vapply(.hand_terms(expr), function(l) paste(sort(l), collapse = "*"), character(1))

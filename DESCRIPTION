@@ -1,7 +1,7 @@
 Package: ThSQCA
 Type: Package
 Title: Threshold-Sweep QCA
-Version: 2.0.9
+Version: 2.1.0
 Authors@R: c(
     person("Yuki", "Toyoda", role = c("aut", "cre"),
            email = "yuki.toyoda.ds@hosei.ac.jp"),
@@ -29,13 +29,13 @@ Description: Provides threshold sweep methods for Qualitative Comparative
     This package supersedes 'TSQCA'; see the NEWS file for migration guidance.
 Depends: R (>= 4.0)
 Imports: QCA
-Suggests: knitr, rmarkdown, testthat (>= 3.0.0)
+Suggests: callr, knitr, rmarkdown, testthat (>= 3.0.0)
 VignetteBuilder: knitr
 License: MIT + file LICENSE
 URL: https://github.com/im-research-yt/ThSQCA,
     https://doi.org/10.5281/zenodo.17899390
 BugReports: https://github.com/im-research-yt/ThSQCA/issues
-Date: 2026-10-04
+Date: 2026-12-28
 Encoding: UTF-8
 LazyData: true
 Config/testthat/edition: 3

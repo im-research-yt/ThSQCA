@@ -13,7 +13,7 @@
 #'
 #' @keywords internal
 parse_solution_terms <- function(expr) {
-  if (is.na(expr) || expr == "No solution" || expr == "" || is.null(expr)) {
+  if (is.null(expr) || length(expr) == 0 || !is_solution_expression(expr[1])) {
     return(NULL)
   }
   # Split by + (OR operator), allowing spaces
@@ -81,11 +81,12 @@ SYMBOL_SETS <- list(
 
 #' Generate solution note for multiple solutions
 #'
-#' Creates a note explaining that multiple equivalent solutions exist
+#' Creates a note explaining that multiple minimal solutions exist
 #' and that the displayed configuration is based on M1.
 #'
 #' @param n_sol Integer. Number of solutions.
-#' @param epi_list Character vector. Essential prime implicants (NULL to omit).
+#' @param epi_list Character vector. Product terms common to all minimal
+#'   solutions (NULL to omit). The argument keeps its former name.
 #' @param style Character. \code{"simple"} or \code{"detailed"}.
 #' @param language Character. \code{"en"} or \code{"ja"}.
 #' @param format Character. \code{"markdown"} or \code{"latex"}.
@@ -96,7 +97,7 @@ SYMBOL_SETS <- list(
 #' # Simple note
 #' generate_solution_note(2, style = "simple")
 #' 
-#' # Detailed note with EPIs
+#' # Detailed note with the common product terms
 #' generate_solution_note(3, epi_list = c("A*B", "C"), style = "detailed")
 #' 
 #' # Japanese
@@ -128,7 +129,7 @@ generate_solution_note <- function(n_sol,
     base_note <- paste0(n_sol_text, labels$table_based_on_m1)
     
     if (style == "detailed" && !is.null(epi_list) && length(epi_list) > 0) {
-      # Format EPIs with appropriate connector
+      # Format the common product terms with appropriate connector
       if (format == "latex") {
         epi_str <- paste(epi_list, collapse = ", ")
         epi_str <- gsub("\\*", "$\\\\cdot$", epi_str)
@@ -157,7 +158,7 @@ generate_solution_note <- function(n_sol,
     base_note <- paste0(n_sol_text, " ", labels$table_based_on_m1)
     
     if (style == "detailed" && !is.null(epi_list) && length(epi_list) > 0) {
-      # Format EPIs with appropriate connector
+      # Format the common product terms with appropriate connector
       if (format == "latex") {
         epi_str <- paste(epi_list, collapse = " and ")
         epi_str <- gsub("\\*", "$\\\\cdot$", epi_str)
@@ -188,19 +189,70 @@ generate_solution_note <- function(n_sol,
 }
 
 
-#' Identify Essential Prime Implicants from multiple solutions
+#' Identify the product terms common to multiple minimal solutions
 #'
-#' Finds terms that appear in ALL solutions (EPIs) versus terms that
-#' appear in only some solutions (SPIs).
+#' Finds the product terms that appear in every minimal solution (common
+#' product terms) and those that appear in some but not all of them.
+#'
+#' Common product terms are a comparison of the minimal solutions that were
+#' obtained. They are not the same as essential prime implicants, which are
+#' defined on the prime implicant chart: every essential prime implicant is a
+#' common product term, but a common product term need not be an essential
+#' prime implicant. With a single solution, all of its terms are returned as
+#' common product terms.
 #'
 #' @param solutions List of solution vectors. Each element is a character
 #'   vector of terms for one solution.
 #'
 #' @return List with:
 #'   \itemize{
-#'     \item \code{epi} — Essential prime implicants (in all solutions)
-#'     \item \code{spi} — Selective prime implicants (in some solutions)
-#'     \item \code{n_solutions} — Number of solutions
+#'     \item \code{common_terms}: terms in every solution
+#'     \item \code{non_common_terms}: terms in some but not all solutions
+#'     \item \code{n_solutions}: number of solutions
+#'   }
+#'
+#' @seealso \code{\link{identify_epi}}, the former name, kept for
+#'   compatibility.
+#'
+#' @examples
+#' solutions <- list(
+#'   c("A*B", "C"),
+#'   c("A*B", "D"),
+#'   c("A*B", "E")
+#' )
+#' identify_common_terms(solutions)
+#' # $common_terms = "A*B"; $non_common_terms = c("C", "D", "E")
+#'
+#' @export
+identify_common_terms <- function(solutions) {
+  res <- identify_epi_impl(solutions)
+  list(
+    common_terms     = res$epi,
+    non_common_terms = res$spi,
+    n_solutions      = res$n_solutions
+  )
+}
+
+
+#' Identify terms common to all solutions (former name)
+#'
+#' Deprecated in 2.1.0 in favour of \code{\link{identify_common_terms}},
+#' which performs the same computation. The function and its return value
+#' are unchanged and remain available in the 2.x series.
+#'
+#' The terms returned as \code{epi} are the product terms that appear in
+#' every solution. They are common product terms, which are not necessarily
+#' essential prime implicants in the Boolean sense; the former name described
+#' them inaccurately.
+#'
+#' @param solutions List of solution vectors. Each element is a character
+#'   vector of terms for one solution.
+#'
+#' @return List with:
+#'   \itemize{
+#'     \item \code{epi}: terms in every solution (common product terms)
+#'     \item \code{spi}: terms in some but not all solutions
+#'     \item \code{n_solutions}: number of solutions
 #'   }
 #'
 #' @examples
@@ -215,6 +267,13 @@ generate_solution_note <- function(n_sol,
 #'
 #' @export
 identify_epi <- function(solutions) {
+  identify_epi_impl(solutions)
+}
+
+#' Shared computation of identify_epi() and identify_common_terms()
+#' @keywords internal
+#' @noRd
+identify_epi_impl <- function(solutions) {
   
   if (is.null(solutions) || length(solutions) == 0) {
     return(list(epi = character(0), spi = character(0), n_solutions = 0L))
@@ -223,7 +282,7 @@ identify_epi <- function(solutions) {
   n_solutions <- length(solutions)
   
   if (n_solutions == 1) {
-    # Single solution: all terms are "essential" by definition
+    # Single solution: all of its terms are common to the (one) solution
     return(list(
       epi = solutions[[1]],
       spi = character(0),
@@ -231,7 +290,7 @@ identify_epi <- function(solutions) {
     ))
   }
   
-  # Find intersection of all solutions (EPIs)
+  # Find intersection of all solutions (common product terms)
   epi <- Reduce(intersect, solutions)
   
   # Find union of all solutions
@@ -731,31 +790,31 @@ get_config_labels <- function(language) {
   if (language == "ja") {
     list(
       condition = "\u6761\u4ef6",
-      consistency = "\u4e00\u8cab\u6027",
-      raw_coverage = "\u751f\u30ab\u30d0\u30ec\u30c3\u30b8",
-      unique_coverage = "\u56fa\u6709\u30ab\u30d0\u30ec\u30c3\u30b8",
-      solution_consistency = "\u89e3\u4e00\u8cab\u6027",
-      solution_coverage = "\u89e3\u30ab\u30d0\u30ec\u30c3\u30b8",
+      consistency = "\u6574\u5408\u5ea6",
+      raw_coverage = "\u7d20\u88ab\u8986\u5ea6",
+      unique_coverage = "\u56fa\u6709\u88ab\u8986\u5ea6",
+      solution_consistency = "\u89e3\u6574\u5408\u5ea6",
+      solution_coverage = "\u89e3\u88ab\u8986\u5ea6",
       solution = "\u89e3",
       note = "\u6ce8\u610f",
-      equiv_solutions = "\u500b\u306e\u7b49\u4fa1\u306a\u89e3\u304c\u5b58\u5728\u3057\u307e\u3059\u3002",
+      equiv_solutions = "\u500b\u306e\u6700\u5c0f\u89e3\u304c\u5b58\u5728\u3057\u307e\u3059\u3002",
       separate_tables = "\u4ee5\u4e0b\u306b\u5225\u3005\u306e\u8868\u3092\u793a\u3057\u307e\u3059\u3002",
       no_solution = "\u89e3\u304c\u898b\u3064\u304b\u308a\u307e\u305b\u3093\u3067\u3057\u305f",
       # Solution note labels (Japanese)
       note_prefix = "\u6ce8",
-      n_equiv_solutions = "\u8ad6\u7406\u7684\u306b\u7b49\u4fa1\u306a{n}\u3064\u306e\u89e3\u304c\u5f97\u3089\u308c\u305f\u3002",
-      table_based_on_m1 = "\u672c\u8868\u306fM1\u306b\u57fa\u3065\u304f\u69cb\u6210\u3092\u793a\u3059\u3002",
-      all_share_epi = "\u5168\u89e3\u306b\u5171\u901a\u3059\u308bEssential Prime Implicants: {epi}",
-      all_share_epi_single = "\u5168\u89e3\u306b\u5171\u901a\u3059\u308bEssential Prime Implicant: {epi}",
-      no_epi = "\u5168\u3066\u306e\u9805\u304cSelective Prime Implicants\u3067\u3042\u308b\u3002",
+      n_equiv_solutions = "{n}\u3064\u306e\u6700\u5c0f\u89e3\u304c\u5f97\u3089\u308c\u305f\u3002",
+      table_based_on_m1 = "\u672c\u8868\u306fM1\u306b\u57fa\u3065\u304f\u914d\u7f6e\u3092\u793a\u3059\u3002",
+      all_share_epi = "\u5168\u6700\u5c0f\u89e3\u306b\u5171\u901a\u3059\u308b\u9805\uff08\u5171\u901a\u9805\uff09: {epi}",
+      all_share_epi_single = "\u5168\u6700\u5c0f\u89e3\u306b\u5171\u901a\u3059\u308b\u9805\uff08\u5171\u901a\u9805\uff09: {epi}",
+      no_epi = "\u5168\u6700\u5c0f\u89e3\u306b\u5171\u901a\u3059\u308b\u9805\u306f\u306a\u3044\u3002",
       # Fiss core/peripheral labels (Japanese)
       fiss_core       = "\u30b3\u30a2\u6761\u4ef6",
       fiss_peripheral = "\u5468\u8fba\u6761\u4ef6",
-      fiss_parsim     = "\u7c21\u6f54\u89e3",
+      fiss_parsim     = "\u5039\u7d04\u89e3",
       fiss_interm     = "\u4e2d\u9593\u89e3",
       fiss_note       = paste0(
-        "\u30b3\u30a2\u6761\u4ef6\uff1a\u305d\u306e\u69cb\u6210\u306b\u542b\u307e\u308c\u308b\u7c21\u6f54\u89e3\u306e\u9805\u306e\u6761\u4ef6\u3002",
-        "\u5468\u8fba\u6761\u4ef6\uff1a\u305d\u306e\u69cb\u6210\u306e\u3046\u3061\u3001\u305d\u308c\u4ee5\u5916\u306e\u6761\u4ef6(\u4e2d\u9593\u89e3\u306b\u306e\u307f\u73fe\u308c\u308b)\u3002",
+        "\u30b3\u30a2\u6761\u4ef6\uff1a\u305d\u306e\u914d\u7f6e\u306b\u542b\u307e\u308c\u308b\u5039\u7d04\u89e3\u306e\u9805\u306e\u6761\u4ef6\u3002",
+        "\u5468\u8fba\u6761\u4ef6\uff1a\u305d\u306e\u914d\u7f6e\u306e\u3046\u3061\u3001\u305d\u308c\u4ee5\u5916\u306e\u6761\u4ef6(\u4e2d\u9593\u89e3\u306b\u306e\u307f\u73fe\u308c\u308b)\u3002",
         "Fiss (2011) \u306b\u57fa\u3065\u304f\u3002"
       )
     )
@@ -769,17 +828,17 @@ get_config_labels <- function(language) {
       solution_coverage = "Solution Coverage",
       solution = "Solution",
       note = "Note",
-      equiv_solutions = "equivalent solutions exist.",
+      equiv_solutions = "minimal solutions exist.",
       separate_tables = "Tables are shown separately below.",
       no_solution = "No solution found",
       # Solution note labels (English)
       note_prefix = "Note",
-      n_equiv_solutions = "{n} logically equivalent solutions were identified.",
-      n_equiv_solutions_range = "{n} logically equivalent solutions were identified (M1-M{n}).",
+      n_equiv_solutions = "{n} minimal solutions were identified.",
+      n_equiv_solutions_range = "{n} minimal solutions were identified (M1-M{n}).",
       table_based_on_m1 = "This table presents configurations based on M1.",
-      all_share_epi = "All solutions share the essential prime implicants: {epi}.",
-      all_share_epi_single = "All solutions share the essential prime implicant: {epi}.",
-      no_epi = "Solutions differ in all prime implicants (no essential prime implicants).",
+      all_share_epi = "All minimal solutions share the common product terms: {epi}.",
+      all_share_epi_single = "All minimal solutions share the common product term: {epi}.",
+      no_epi = "The minimal solutions share no product term (no common product terms).",
       # Fiss core/peripheral labels (English)
       fiss_core       = "Core condition",
       fiss_peripheral = "Peripheral condition",
@@ -1037,13 +1096,14 @@ add_metrics_rows <- function(table_str, metrics, labels) {
 #'   or \code{"latex"}.
 #' @param language Character. \code{"en"} for English, \code{"ja"} for Japanese.
 #' @param condition_order Character vector. Optional ordering of conditions.
-#' @param n_sol Integer. Number of equivalent solutions. If > 1, a note is added
+#' @param n_sol Integer. Number of minimal solutions. If > 1, a note is added
 #'   explaining that multiple solutions exist and M1 is shown. Default is 1.
 #' @param solution_note Logical. Whether to add solution note when n_sol > 1.
 #'   Default is TRUE.
 #' @param solution_note_style Character. \code{"simple"} or \code{"detailed"}.
 #'   Default is \code{"simple"}.
-#' @param epi_list Character vector. Essential prime implicants for detailed notes.
+#' @param epi_list Character vector. Product terms common to all minimal
+#'   solutions, for detailed notes. The argument keeps its former name.
 #'   Only used when \code{solution_note_style = "detailed"}.
 #'
 #' @return Character string containing Markdown-formatted table.
@@ -1064,7 +1124,7 @@ add_metrics_rows <- function(table_str, metrics, labels) {
 #' chart <- config_chart_from_paths(paths, n_sol = 2)
 #' cat(chart)
 #'
-#' # With detailed note including EPIs
+#' # With detailed note including the common product terms
 #' chart <- config_chart_from_paths(
 #'   paths, n_sol = 2,
 #'   solution_note_style = "detailed",
@@ -1132,8 +1192,11 @@ config_chart_from_paths <- function(paths,
 #'   or \code{"latex"}.
 #' @param language Character. \code{"en"} for English, \code{"ja"} for Japanese.
 #' @param condition_order Character vector. Optional ordering of conditions.
-#' @param show_epi Logical. Whether to identify and display Essential Prime
-#'   Implicants (EPIs) in the note. Default is FALSE.
+#' @param show_epi Logical. Whether to show the product terms common to all
+#'   minimal solutions (common product terms) in the note. Default is FALSE.
+#'   The argument keeps its former name; see \code{show_common}.
+#' @param show_common Logical or \code{NULL}. New name of \code{show_epi}
+#'   (2.1.0). When given, it takes precedence over \code{show_epi}.
 #'
 #' @return Character string containing Markdown-formatted tables.
 #'
@@ -1149,15 +1212,17 @@ config_chart_from_paths <- function(paths,
 #' chart <- config_chart_multi_solutions(solutions)
 #' cat(chart)
 #'
-#' # With EPI identification
-#' chart <- config_chart_multi_solutions(solutions, show_epi = TRUE)
+#' # With the common product terms in the note
+#' chart <- config_chart_multi_solutions(solutions, show_common = TRUE)
 #' cat(chart)
 config_chart_multi_solutions <- function(solutions,
                                           symbol_set = c("unicode", "ascii", "latex"),
                                           language = c("en", "ja"),
                                           condition_order = NULL,
-                                          show_epi = FALSE) {
+                                          show_epi = FALSE,
+                                          show_common = NULL) {
   
+  if (!is.null(show_common)) show_epi <- isTRUE(show_common)
   symbol_set <- match.arg(symbol_set)
   language <- match.arg(language)
   symbols <- SYMBOL_SETS[[symbol_set]]
@@ -1168,15 +1233,16 @@ config_chart_multi_solutions <- function(solutions,
   
   n_solutions <- length(solutions)
   
-  # Identify EPIs if requested
+  # Identify the common product terms if requested
   epi_info <- NULL
   if (show_epi && n_solutions > 1) {
-    epi_info <- identify_epi(solutions)
+    epi_info <- identify_common_terms(solutions)
+    epi_info$epi <- epi_info$common_terms
   }
   
   # Build note message
   if (show_epi && !is.null(epi_info) && length(epi_info$epi) > 0) {
-    # Format EPIs
+    # Format the common product terms
     epi_str <- paste(epi_info$epi, collapse = ", ")
     epi_str <- gsub("\\*", "\u00B7", epi_str)  # middle dot for markdown
     
@@ -1184,17 +1250,17 @@ config_chart_multi_solutions <- function(solutions,
       note_msg <- paste0(
         "**", labels$note, ":** ", n_solutions, " ", labels$equiv_solutions, " ",
         labels$separate_tables, "\n\n",
-        "**Essential Prime Implicants (EPI):** ", epi_str, "\n\n"
+        "**Common product terms:** ", epi_str, "\n\n"
       )
     } else {
       note_msg <- paste0(
         "**", labels$note, ":** ", n_solutions, " ", labels$equiv_solutions, " ",
         labels$separate_tables, "\n\n",
-        "**Essential Prime Implicants (EPI):** ", epi_str, "\n\n"
+        "**Common product terms:** ", epi_str, "\n\n"
       )
     }
   } else if (show_epi && !is.null(epi_info) && length(epi_info$epi) == 0) {
-    # No EPIs - all terms are SPIs
+    # No term is common to all minimal solutions
     if (language == "ja") {
       note_msg <- paste0(
         "**", labels$note, ":** ", n_solutions, " ", labels$equiv_solutions, " ",

@@ -4,6 +4,7 @@
 ^cran-comments\.md$
 ^\.github$
 ^\.gitignore$
+^\.gitattributes$
 ^\.Rhistory$
 ^CONTRIBUTING\.md$
 ^LICENSE\.md$

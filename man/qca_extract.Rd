@@ -4,7 +4,7 @@
 \alias{qca_extract}
 \title{Extract solution information from a QCA minimization result}
 \usage{
-qca_extract(sol, extract_mode = c("first", "all", "essential"))
+qca_extract(sol, extract_mode = c("first", "all", "essential", "common"))
 }
 \arguments{
 \item{sol}{A solution object returned by \code{QCA::minimize()}.}
@@ -13,9 +13,15 @@ qca_extract(sol, extract_mode = c("first", "all", "essential"))
 \itemize{
   \item \code{"first"} - return only the first solution (M1). Default.
   \item \code{"all"} - return all solutions concatenated.
-  \item \code{"essential"} - return essential prime implicants (terms 
-    common to all solutions), plus selective prime implicants and 
-    solution count.
+  \item \code{"common"} - return the common product terms (the terms
+    that appear in every minimal solution), the terms that appear in
+    some but not all of them (\code{non_common_terms}), and the
+    solution count. Added in 2.1.0.
+  \item \code{"essential"} - the same computation under its former
+    name, with the columns \code{selective_terms} and
+    \code{unique_terms}. Kept for compatibility. The terms it returns are
+    common product terms, which are not necessarily essential prime
+    implicants in the Boolean sense.
 }}
 }
 \value{
@@ -25,8 +31,14 @@ A list with elements depending on \code{extract_mode}.
 
   For \code{"all"}: adds \code{n_solutions}.
 
-  For \code{"essential"}: adds \code{selective_terms}, \code{unique_terms},
-  \code{n_solutions}.
+  For \code{"common"}: adds \code{non_common_terms}, \code{unique_terms},
+  \code{n_solutions}. For \code{"essential"}: adds \code{selective_terms},
+  \code{unique_terms}, \code{n_solutions}.
+
+  With several minimal solutions, \code{"all"}, \code{"common"} and
+  \code{"essential"} report the fit of the solutions as a whole
+  (\code{$overall} in the QCA result), not of each model or of the common
+  product terms alone.
 
   If extraction fails, returns \code{"No solution"} and \code{NA_real_}
   for numeric values.

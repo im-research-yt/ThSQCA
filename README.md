@@ -116,17 +116,20 @@ result_int <- otSweep(dat = sample_data, outcome = "Y",
 
 > **Migration from v1.0.0**: The default has changed from intermediate to complex solution. To reproduce v1.0.0 behavior, explicitly specify `include = "?"` and `dir.exp = c(1, 1, 1)`.
 
-### Multiple Solution Detection
+### Multiple Minimal Solutions
 
-QCA minimization can produce multiple equivalent intermediate solutions. ThSQCA detects and reports these cases, allowing researchers to identify robust essential prime implicants versus solution-specific selective prime implicants.
+QCA minimization can produce multiple minimal solutions. ThSQCA detects and reports these cases, and can report the product terms that appear in every minimal solution (common product terms) separately from those that appear in only some of them. Common product terms are not necessarily essential prime implicants in the Boolean sense.
 
 Use the `extract_mode` parameter to control output:
 
 | Mode | Description | Use Case |
 |------|-------------|----------|
 | `"first"` | Returns only the first solution (M1) | Default, backward compatible |
-| `"all"` | Returns all solutions concatenated | See all equivalent solutions |
-| `"essential"` | Returns essential prime implicants common to all solutions | Identify robust findings |
+| `"all"` | Returns all solutions concatenated | See all minimal solutions |
+| `"common"` | Returns the product terms common to all minimal solutions (2.1.0) | See which terms remain whichever model is chosen |
+| `"essential"` | Former name of `"common"`, kept for compatibility | Existing scripts |
+
+With several minimal solutions, `"all"`, `"common"` and `"essential"` report the fit (`inclS`, `covS`) of the solutions as a whole, not of each model or of the common product terms alone.
 
 ```r
 # Detect and show all solutions
@@ -139,14 +142,14 @@ result <- otSweep(
   extract_mode = "all"  # Show all solutions
 )
 
-# Extract essential prime implicants only
-result_essential <- otSweep(
+# Product terms common to all minimal solutions
+result_common <- otSweep(
   dat = mydata,
   outcome = "Y",
   conditions = c("X1", "X2", "X3"),
   sweep_range = 6:8,
   thrX = c(X1 = 7, X2 = 7, X3 = 7),
-  extract_mode = "essential"  # Show essential prime implicants
+  extract_mode = "common"  # Show the common product terms
 )
 ```
 
@@ -174,7 +177,7 @@ generate_report(result, "my_analysis_simple.md", dat = mydata, format = "simple"
 Reports include:
 
 - Analysis settings (for reproducibility)
-- Solution formulas with essential/selective prime implicants
+- Solution formulas with the product terms common to all minimal solutions
 - Fit measures (consistency, coverage, PRI)
 - Cross-threshold comparison tables
 
@@ -251,12 +254,15 @@ result <- otSweep(
 
 ### Terminology Note
 
-ThSQCA uses precise Boolean algebra terminology:
+From 2.1.0, ThSQCA separates the comparison of minimal solutions from the Boolean notion of essential prime implicants:
 
 | Term | Meaning |
 |------|---------|
-| **Essential Prime Implicants (EPI)** | Terms in ALL equivalent solutions (M1, M2...) |
-| **Selective Prime Implicants (SPI)** | Terms in SOME solutions only |
+| **Common product terms** | Terms in every minimal solution (M1, M2, ...). Reported by `extract_mode = "common"` and `identify_common_terms()` |
+| **Other product terms** | Terms in some but not all minimal solutions |
+| **Essential prime implicant** | Boolean notion defined on the prime implicant chart. Every essential prime implicant is a common product term, but not every common product term is an essential prime implicant |
+
+Earlier versions labelled the common product terms "Essential Prime Implicants (EPI)". The former names (`extract_mode = "essential"`, `identify_epi()`) are kept for compatibility and return the same values.
 
 > **Note**: This is distinct from Fiss (2011) "Core Conditions" which compares parsimonious vs. intermediate solutions. See `docs/TSQCA_Terminology_Guide_EN.md` for details.
 
@@ -272,6 +278,21 @@ install.packages("ThSQCA")
 install.packages("devtools")
 devtools::install_github("im-research-yt/ThSQCA")
 ```
+
+> **Note:** See `NEWS.md` for the changes in each release. From 2.1.0, every
+> summary table has a `status` column (`"ok"`, `"no_solution"`, `"trivial"`,
+> `"timeout"`, `"error"`) and a `reason` column, so that settings without a
+> solution can be told apart.
+
+> **Known issue in QCA 3.25 on Windows:** `QCA::minimize()` can stop with
+> `'R_Realloc' could not re-allocate memory (0 bytes)` in `findmin()`. This was
+> fixed in QCA 3.25.4; update QCA if you see this error. Such settings are
+> reported with status `"error"`.
+
+> **Time limit:** For grids with many conditions or sparse truth tables, a
+> minimization may not finish. The sweep functions accept `timeout` (seconds
+> per minimization, run in a separate R process with the `callr` package);
+> settings that reach it are reported with status `"timeout"`.
 
 ## Relationship with QCA Package
 
@@ -464,7 +485,22 @@ res_dts <- dtSweep(
 )
 
 summary(res_dts)
+
+# Conditions not listed in sweep_list_X can be held at one value (2.1.0)
+res_dts2 <- dtSweep(
+  dat            = dat,
+  outcome        = outcome,
+  conditions     = conditions,
+  sweep_list_X   = list(X1 = 6:8),
+  sweep_range_Y  = 6:8,
+  thrX_default   = 7
+)
+
+# Numeric threshold columns (thr_X1, thr_X2, ...) and the status of each setting
+head(res_dts2$summary[, c("thrY", "thr_X1", "thr_X2", "thr_X3", "expression", "status")])
 ```
+
+The number of settings in a DTS grid is the product of the numbers of candidate thresholds, so it grows quickly. Toyoda (2026, Section 6) notes that the interpretability of sweeps that vary several thresholds jointly has not been established; define the grid ex ante and start with single-variable sweeps.
 
 ## Sample Data
 
@@ -477,7 +513,7 @@ str(sample_data)
 
 To cite the method, please cite the methodology paper; to cite the package, use `citation("ThSQCA")`.
 
-- Toyoda, Y. (2026). Threshold-sweep QCA: threshold dependence as an analytical dimension. *Quality & Quantity*. [DOI: 10.1007/s11135-026-03092-3](https://doi.org/10.1007/s11135-026-03092-3)
+- Toyoda, Y. (2026). Threshold-sweep QCA: threshold dependence as an analytical dimension. *Quality & Quantity*, 60(6), 23739–23766. [DOI: 10.1007/s11135-026-03092-3](https://doi.org/10.1007/s11135-026-03092-3)
 
 The accompanying preprint describing the threshold-sweep workflow is:
 

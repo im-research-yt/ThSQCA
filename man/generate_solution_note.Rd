@@ -15,7 +15,8 @@ generate_solution_note(
 \arguments{
 \item{n_sol}{Integer. Number of solutions.}
 
-\item{epi_list}{Character vector. Essential prime implicants (NULL to omit).}
+\item{epi_list}{Character vector. Product terms common to all minimal
+solutions (NULL to omit). The argument keeps its former name.}
 
 \item{style}{Character. \code{"simple"} or \code{"detailed"}.}
 
@@ -27,14 +28,14 @@ generate_solution_note(
 Character string of the note, or empty string if n_sol <= 1.
 }
 \description{
-Creates a note explaining that multiple equivalent solutions exist
+Creates a note explaining that multiple minimal solutions exist
 and that the displayed configuration is based on M1.
 }
 \examples{
 # Simple note
 generate_solution_note(2, style = "simple")
 
-# Detailed note with EPIs
+# Detailed note with the common product terms
 generate_solution_note(3, epi_list = c("A*B", "C"), style = "detailed")
 
 # Japanese

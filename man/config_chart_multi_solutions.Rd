@@ -9,7 +9,8 @@ config_chart_multi_solutions(
   symbol_set = c("unicode", "ascii", "latex"),
   language = c("en", "ja"),
   condition_order = NULL,
-  show_epi = FALSE
+  show_epi = FALSE,
+  show_common = NULL
 )
 }
 \arguments{
@@ -23,8 +24,12 @@ or \code{"latex"}.}
 
 \item{condition_order}{Character vector. Optional ordering of conditions.}
 
-\item{show_epi}{Logical. Whether to identify and display Essential Prime
-Implicants (EPIs) in the note. Default is FALSE.}
+\item{show_epi}{Logical. Whether to show the product terms common to all
+minimal solutions (common product terms) in the note. Default is FALSE.
+The argument keeps its former name; see \code{show_common}.}
+
+\item{show_common}{Logical or \code{NULL}. New name of \code{show_epi}
+(2.1.0). When given, it takes precedence over \code{show_epi}.}
 }
 \value{
 Character string containing Markdown-formatted tables.
@@ -42,7 +47,7 @@ solutions <- list(
 chart <- config_chart_multi_solutions(solutions)
 cat(chart)
 
-# With EPI identification
-chart <- config_chart_multi_solutions(solutions, show_epi = TRUE)
+# With the common product terms in the note
+chart <- config_chart_multi_solutions(solutions, show_common = TRUE)
 cat(chart)
 }

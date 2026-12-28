@@ -50,10 +50,11 @@ configuration). This format is recommended for academic publications.
 column represents one threshold, aggregating all configurations.}
 
 \item{solution_note}{Logical. If TRUE (default), adds a note when multiple
-equivalent solutions exist explaining that M1 is shown.}
+multiple minimal solutions exist explaining that M1 is shown.}
 
 \item{solution_note_style}{Character. Style of solution note:
-\code{"simple"} (default) or \code{"detailed"} (includes EPIs).}
+\code{"simple"} (default) or \code{"detailed"} (includes the common
+product terms).}
 
 \item{solution_note_lang}{Character. Language for solution notes:
 \code{"en"} (default) or \code{"ja"}.}

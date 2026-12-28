@@ -71,8 +71,9 @@
 #'         threshold levels
 #'   \item \strong{Detects Threshold Transitions}: Locates the thresholds 
 #'         at which the sufficiency structure changes
-#'   \item \strong{Enhances Robustness}: Tests solution stability across 
-#'         threshold ranges
+#'   \item \strong{Describes Stability Across Thresholds}: Shows over which
+#'         threshold ranges the solution stays the same; this is a
+#'         description of threshold dependence, not a robustness verdict
 #'   \item \strong{Supports Theory Building}: Suggests hypotheses from 
 #'         patterns of threshold variation
 #' }
@@ -117,7 +118,8 @@
 #'   }
 #'   \item{\strong{Parsimonious Solution}}{
 #'     \code{include = "?"}, \code{dir.exp = NULL}. 
-#'     Uses all logical remainders. Most simplified form.
+#'     Makes the logical remainders available as simplifying assumptions;
+#'     only those that help simplify are used. Most simplified form.
 #'   }
 #'   \item{\strong{Intermediate Solution}}{
 #'     \code{include = "?"}, \code{dir.exp = c(1, 1, ...)}. 
@@ -145,7 +147,7 @@
 #'   \item Threshold choices lack strong theoretical foundation
 #'   \item Exploratory theory building is the goal
 #'   \item KPI-level thresholds have practical significance
-#'   \item Solution robustness is critical
+#'   \item How the results depend on the thresholds needs to be reported
 #' }
 #'
 #' @section Main Functions:
@@ -165,8 +167,12 @@
 #' Ragin, C. C. (2008). \emph{Redesigning Social Inquiry: Fuzzy Sets and Beyond}. 
 #' Chicago: University of Chicago Press.
 #' 
+#' Toyoda, Y. (2026). Threshold-sweep QCA: threshold dependence as an
+#' analytical dimension. \emph{Quality & Quantity}, 60(6), 23739--23766.
+#' \doi{10.1007/s11135-026-03092-3}
+#'
 #' Dusa, A. (2024). \emph{QCA: Qualitative Comparative Analysis}. 
-#' R package version 3.22. \url{https://CRAN.R-project.org/package=QCA}
+#' R package. \url{https://CRAN.R-project.org/package=QCA}
 #' 
 #' Fiss, P. C. (2011). Building better causal theories: A fuzzy set approach
 #' to typologies in organization research. \emph{Academy of Management Journal},
@@ -197,7 +203,7 @@
 #'   thrX = thrX
 #' )
 #' 
-#' # Example 2: Parsimonious solution (uses all logical remainders)
+#' # Example 2: Parsimonious solution (logical remainders available)
 #' result_pars <- otSweep(
 #'   dat = sample_data,
 #'   outcome = "Y",

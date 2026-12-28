@@ -159,12 +159,13 @@ test_that("extract_solution_list() deduplicates, so config charts are not emitte
 
   # generate_config_chart() emits one table per solution; with duplicates it
   # previously emitted the same table more than once and announced an inflated
-  # number of equivalent solutions.
+  # number of minimal solutions. (2.1.0 says "minimal solutions" where earlier
+  # versions said "equivalent solutions".)
   chart <- ThSQCA:::generate_config_chart(sol)
   n_headings <- length(gregexpr("### Solution", chart, fixed = TRUE)[[1]])
   expect_equal(n_headings, 2L)
-  expect_true(grepl("2 equivalent solutions", chart, fixed = TRUE))
-  expect_false(grepl("4 equivalent solutions", chart, fixed = TRUE))
+  expect_true(grepl("2 minimal solutions", chart, fixed = TRUE))
+  expect_false(grepl("4 minimal solutions", chart, fixed = TRUE))
 })
 
 test_that("extract_sol_terms_by_model() deduplicates, so parsim_n_solutions is not inflated", {

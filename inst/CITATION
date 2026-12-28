@@ -5,6 +5,9 @@ c(
     author   = "Yuki Toyoda",
     journal  = "Quality & Quantity",
     year     = "2026",
+    volume   = "60",
+    number   = "6",
+    pages    = "23739--23766",
     doi      = "10.1007/s11135-026-03092-3",
     header   = "To cite the methodology of threshold-sweep QCA in publications use:"
   ),

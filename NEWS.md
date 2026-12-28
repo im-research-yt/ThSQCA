@@ -1,3 +1,144 @@
+# ThSQCA 2.1.0
+
+The solutions and the fit measures (`inclS`, `covS`) returned by the sweep
+functions are unchanged. This release changes how settings without a solution
+are reported, renames the terms common to all minimal solutions, adds a status
+column, and makes large sweeps faster and easier to run.
+
+## Changes in results
+
+* Settings where every configuration is used, so that the minimized
+  expression is the constant 1 (QCA stops with "All truth table
+  configurations are used"), were reported as "No solution", and 2.0.9 warned
+  that QCA had raised an error. They are now reported as
+  "Trivial solution (all configurations used)" with status `"trivial"`
+  (`inclS` and `covS` stay `NA`, `n_solutions` stays 0), and one warning lists
+  them. This happens, for example, when the outcome threshold is so low that
+  every observed configuration passes the consistency cutoff.
+
+* The terms that appear in every minimal solution were labelled "Essential
+  Prime Implicants (EPI)". They are a comparison of the minimal solutions and
+  are not necessarily essential prime implicants in the Boolean sense: in a
+  simulation with random crisp-set data, they differed from QCA's own
+  essential prime implicants in 81 of 326 cases with several prime implicant
+  charts (they agreed in every case with a single chart). They are now called
+  "common product terms" in reports, configuration charts and help pages.
+  The computation is unchanged.
+
+## New features
+
+* Every summary table has two new columns, `status` (`"ok"`,
+  `"no_solution"`, `"trivial"`, `"timeout"`, `"error"`) and `reason` (QCA's
+  message for settings without a solution). `print()`, `summary()` and
+  `generate_report()` use the status rather than the expression text. Results
+  saved with earlier versions, which have no status column, are still
+  handled.
+
+* `extract_mode = "common"` reports the common product terms, with the columns
+  `non_common_terms` and `unique_terms`. `extract_mode = "essential"` is kept
+  and returns the same values as before. The help pages now state that, with
+  several minimal solutions, the fit reported by `"all"`, `"common"` and
+  `"essential"` describes the solutions as a whole, not each model or the
+  common product terms alone.
+
+* New `identify_common_terms()`, returning `common_terms`,
+  `non_common_terms` and `n_solutions`. `identify_epi()` is deprecated but
+  unchanged and remains available in the 2.x series.
+  `config_chart_multi_solutions()` gains `show_common` as the new name of
+  `show_epi`.
+
+* `dtSweep()` gains `thrX_default`, as in `ctSweepM()`. A condition that was
+  neither in `sweep_list_X` nor in `pre_calibrated` used to be binarized at
+  `NA`, so every setting failed with "Missing values" and was reported as
+  "No solution". It is now held at `thrX_default`, or the call stops with a
+  message naming the conditions.
+
+* `dtSweep()` and `ctSweepM()` add numeric threshold columns, one per
+  condition (`thr_X1`, `thr_X2`, ...; `NA` for pre-calibrated conditions). The
+  existing text columns (`thrX` in `dtSweep()`, `threshold` in `ctSweepM()`)
+  are kept.
+
+* All sweep functions gain `timeout` (default `NULL`, no limit). With a number
+  of seconds, each `QCA::minimize()` call runs in a separate R process (package
+  `callr`, now in Suggests) and settings that reach the limit are reported
+  with status `"timeout"`; the sweep continues.
+
+* `dtSweep()` and `ctSweepM()` gain `verbose`. With the default `NULL`, an
+  interactive session shows the number of settings and a progress bar when
+  there are 500 or more settings.
+
+## Speed
+
+* Within one call, settings that produce exactly the same binarized data (for
+  example, thresholds finer than the resolution of the data) now reuse the
+  result of the first such setting. The results are identical to computing
+  every setting; a message reports how many settings were reused. With
+  integer data on a 0 to 10 scale swept in steps of 0.5, a `dtSweep()` grid of
+  14,641 settings contains 1,296 distinct binarized data sets. Errors and
+  time-outs are never reused.
+
+## Bug fixes
+
+* Detailed reports of `ctSweepM()` and `dtSweep()` took the conditions from
+  the names of `thrX_vec`, which lists only the swept conditions. Conditions
+  held at `thrX_default` were missing from the X thresholds, the necessity
+  analysis and the truth table shown in the report (the minimization itself
+  used every condition). The details of every sweep now include
+  `thrX_full` (the threshold of every condition, `NA` for pre-calibrated
+  ones), `thrX_vec` is unchanged, and reports take the conditions from
+  `params$conditions`. The necessity analysis in reports now also includes
+  pre-calibrated conditions.
+
+* The verification code at the end of reports did not reproduce analyses with
+  a negated outcome, non-default `n.cut` or `pri.cut`, or `dir.exp` with
+  `"-"` (which it wrote as invalid R code). It now uses the binarized outcome
+  column `"Y"` (or `"~Y"`), the cutoffs and `include` of the analysis, and
+  `dir.exp` exactly as passed to `QCA::minimize()`.
+
+* `print()` counted every expression other than "No solution" as a valid
+  solution. It now counts by status and reports trivial solutions, time-outs
+  and QCA errors separately. `summary()` shows the `status` column, and
+  reports list the settings with status `"trivial"`, `"timeout"` or `"error"`
+  with their reason under the summary table.
+
+* `print()` of `dtSweep()` and `ctSweepM()` results counted every condition in
+  the sweep list as swept, including conditions held at one value. It now
+  counts the conditions with two or more thresholds that are not
+  pre-calibrated.
+
+* The warning about multiple minimal solutions said that only M1 is shown,
+  whatever `extract_mode` was. It now describes what each mode shows, and uses
+  "multiple minimal solutions" instead of "equivalent solutions".
+
+## Documentation
+
+* The Quality & Quantity paper is cited with its volume and pages, Toyoda, Y.
+  (2026). Threshold-sweep QCA: threshold dependence as an analytical
+  dimension. *Quality & Quantity*, 60(6), 23739-23766.
+  <doi:10.1007/s11135-026-03092-3>, in `citation("ThSQCA")`, the README, both
+  vignettes and the help pages of the four sweep functions.
+
+* The help pages of `dtSweep()` and `ctSweepM()` note, following Toyoda (2026,
+  Section 6), that the interpretability of sweeps that vary several thresholds
+  jointly has not been established.
+
+* The help pages of the sweep functions note that results with
+  `return_details = TRUE` contain case-level data (`dat_bin` and the truth
+  tables) and should not be shared when the data are confidential.
+
+* Japanese and English labels follow standard QCA terminology: consistency
+  (整合度), coverage (被覆度), parsimonious solution (倹約解), configuration
+  (配置), multiple minimal solutions (複数の最小解).
+
+* The tutorial no longer describes a solution that changes with small
+  threshold shifts as "less robust". Such changes indicate local threshold
+  dependence and are described as analytical features, following Toyoda
+  (2026).
+
+* The README notes the known `findmin()` error of QCA 3.25 on Windows (fixed in
+  QCA 3.25.4) and the new `timeout` argument, and no longer says that the CRAN
+  release is 2.0.8.
+
 # ThSQCA 2.0.9
 
 ## Documentation

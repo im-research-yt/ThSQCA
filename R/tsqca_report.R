@@ -26,9 +26,10 @@
 #'   \code{"summary"} produces threshold-level summaries where each
 #'   column represents one threshold, aggregating all configurations.
 #' @param solution_note Logical. If TRUE (default), adds a note when multiple
-#'   equivalent solutions exist explaining that M1 is shown.
+#'   multiple minimal solutions exist explaining that M1 is shown.
 #' @param solution_note_style Character. Style of solution note:
-#'   \code{"simple"} (default) or \code{"detailed"} (includes EPIs).
+#'   \code{"simple"} (default) or \code{"detailed"} (includes the common
+#'   product terms).
 #' @param solution_note_lang Character. Language for solution notes:
 #'   \code{"en"} (default) or \code{"ja"}.
 #' @param include_fiss_core Logical. If TRUE and \code{result$fiss_core} exists
@@ -205,7 +206,9 @@ relabel_outcome_lines <- function(lines, label) {
 #' @keywords internal
 #' @noRd
 verification_snippet <- function(params) {
-  outcome <- sub("^~", "", report_outcome_label(params))
+  # The outcome as the user named it, with "~" for a negated outcome (2.0.7
+  # shows the original name rather than the internal "Y").
+  outcome <- report_outcome_label(params)
   conds <- params$conditions
   if (is.null(conds)) conds <- params$Xvars
   conds_str <- if (!is.null(conds) && length(conds) > 0L) {
@@ -214,20 +217,35 @@ verification_snippet <- function(params) {
     "c(...)"
   }
   incl <- if (!is.null(params$incl.cut)) params$incl.cut else 0.8
-  # Reproduce the solution type that was actually used.
-  min_call <- if (!is.null(params$dir.exp)) {
-    paste0("sol <- minimize(tt, include = \"?\", dir.exp = c(",
-           paste(unname(params$dir.exp), collapse = ", "), "))")
-  } else if (!is.null(params$include) && nzchar(params$include)) {
-    paste0("sol <- minimize(tt, include = \"", params$include, "\")")
-  } else {
-    "sol <- minimize(tt)"
+  # Cutoffs other than the QCA defaults are written out (2.1.0).
+  cut_args <- character(0)
+  if (!is.null(params$n.cut) && !identical(as.numeric(params$n.cut), 1)) {
+    cut_args <- c(cut_args, paste0("n.cut = ", params$n.cut))
   }
+  pri_arg <- if (!is.null(params$pri.cut) && !identical(as.numeric(params$pri.cut), 0)) {
+    paste0("pri.cut = ", params$pri.cut)
+  } else {
+    character(0)
+  }
+  tt_extra <- paste0(c("", cut_args, pri_arg), collapse = ", ")
+  # Reproduce the solution type that was actually used. dir.exp is written
+  # as valid R code, so that values such as "-" are quoted (2.1.0).
+  min_args <- if (!is.null(params$dir.exp)) {
+    de <- unname(params$dir.exp)
+    c("include = \"?\"",
+      paste0("dir.exp = ", paste(deparse(de, width.cutoff = 500L), collapse = "")))
+  } else if (!is.null(params$include) && nzchar(params$include)) {
+    paste0("include = \"", params$include, "\"")
+  } else {
+    character(0)
+  }
+  min_call <- paste0("sol <- minimize(", paste(c("tt", min_args, pri_arg), collapse = ", "), ")")
   c(
     "library(QCA)",
     "# dat_bin: your data with the outcome and conditions binarised at the thresholds of interest",
+    "# (result$details[[i]]$dat_bin holds them, with the outcome column named \"Y\")",
     paste0("tt <- truthTable(dat_bin, outcome = \"", outcome, "\", conditions = ",
-           conds_str, ", incl.cut = ", incl, ")"),
+           conds_str, ", incl.cut = ", incl, tt_extra, ")"),
     min_call,
     "print(sol)  # Compare with ThSQCA output above"
   )
@@ -425,7 +443,8 @@ write_full_report <- function(result, con, dat = NULL, desc_vars = NULL,
   # ============================================
   section_num <- if (!is.null(dat)) 2 else 1
   writeLines(paste0("## ", section_num, ". Summary Table\n"), con)
-  writeLines(df_to_md_table(summary_df), con)
+  writeLines(df_to_md_table(report_summary_columns(summary_df)), con)
+  write_unsolved_table(summary_df, con)
   writeLines("\n---\n", con)
   
   # ============================================
@@ -476,16 +495,22 @@ write_full_report <- function(result, con, dat = NULL, desc_vars = NULL,
       writeLines(paste0("### ", key, "\n"), con)
     }
     
-    # X thresholds
-    if (!is.null(det$thrX_vec)) {
-      thrX_str <- paste(names(det$thrX_vec), det$thrX_vec, sep = "=", collapse = ", ")
-      writeLines(paste0("**X Thresholds**: ", thrX_str, "\n"), con)
+    # X thresholds: every condition (2.1.0). thrX_full holds conditions held
+    # at thrX_default too; pre-calibrated conditions are shown as such.
+    thr_all <- report_thresholds(det)
+    if (length(thr_all) > 0) {
+      writeLines(paste0("**X Thresholds**: ", format_thresholds(thr_all), "\n"), con)
     }
+    
+    # The conditions of the analysis, taken from params rather than from the
+    # names of thrX_vec, which lists only the swept conditions in
+    # ctSweepM() and dtSweep().
+    report_conds <- report_conditions(params, det)
     
     # ---- Necessity Analysis ----
     dat_bin <- det$dat_bin
-    if (!is.null(dat_bin) && !is.null(det$thrX_vec)) {
-      Xvars <- names(det$thrX_vec)
+    if (!is.null(dat_bin) && length(report_conds) > 0) {
+      Xvars <- intersect(report_conds, names(dat_bin))
       # Analyse the same outcome as the solution: "~Y" when the outcome was
       # negated (the binarized column is always called "Y").
       nec_outcome <- if (isTRUE(params$negate_outcome)) "~Y" else "Y"
@@ -509,7 +534,7 @@ write_full_report <- function(result, con, dat = NULL, desc_vars = NULL,
       tt_df <- tt$tt
       tt_observed <- tt_df[tt_df$n > 0, , drop = FALSE]
       if (nrow(tt_observed) > 0) {
-        tt_cols <- intersect(c(names(det$thrX_vec), "OUT", "n", "incl", "PRI"), names(tt_observed))
+        tt_cols <- intersect(c(report_conds, "OUT", "n", "incl", "PRI"), names(tt_observed))
         tt_subset <- tt_observed[, tt_cols, drop = FALSE]
         tt_subset <- cbind(Row = rownames(tt_subset), tt_subset)
         rownames(tt_subset) <- NULL
@@ -524,7 +549,17 @@ write_full_report <- function(result, con, dat = NULL, desc_vars = NULL,
     sol <- det$solution
     if (is.null(sol)) {
       writeLines("#### Solution\n", con)
-      writeLines("**No solution**\n", con)
+      st <- if (is.null(det$status)) "no_solution" else det$status
+      if (identical(st, "trivial")) {
+        writeLines(paste0("**", SWEEP_LABELS$trivial, "**: every configuration is ",
+                          "used, so the minimized expression is the constant 1.\n"), con)
+      } else if (identical(st, "timeout")) {
+        writeLines("**No solution reported**: QCA::minimize() reached the time limit.\n", con)
+      } else if (identical(st, "error")) {
+        writeLines("**No solution reported**: QCA raised an error (see \"Settings without a solution\" under the summary table).\n", con)
+      } else {
+        writeLines("**No solution**\n", con)
+      }
     } else {
       n_sol <- get_n_solutions(sol)
       writeLines("#### Solution\n", con)
@@ -543,7 +578,7 @@ write_full_report <- function(result, con, dat = NULL, desc_vars = NULL,
         }
         writeLines("\n", con)
         
-        # Essential/Selective Prime Implicants (if multiple solutions)
+        # Common product terms (if multiple minimal solutions)
         if (length(sol_list) > 1) {
           sol_terms <- lapply(sol_list, function(x) {
             if (is.character(x)) x else unlist(strsplit(paste(x, collapse = " + "), " \\+ "))
@@ -553,14 +588,14 @@ write_full_report <- function(result, con, dat = NULL, desc_vars = NULL,
           selective_terms <- setdiff(all_terms, essential_terms)
           
           if (length(essential_terms) > 0) {
-            writeLines(paste0("**Essential Prime Implicants**: ", 
+            writeLines(paste0("**Common product terms** (in every minimal solution): ", 
                               escape_md(paste(essential_terms, collapse = " + ")), "\n"), con)
           } else {
-            writeLines("**Essential Prime Implicants**: (none - solutions are disjoint)\n", con)
+            writeLines("**Common product terms**: (none - no term appears in every minimal solution)\n", con)
           }
           
           if (length(selective_terms) > 0) {
-            writeLines(paste0("**Selective Prime Implicants**: ", 
+            writeLines(paste0("**Other product terms** (in some but not all minimal solutions): ", 
                               escape_md(paste(selective_terms, collapse = " + ")), "\n"), con)
           }
           
@@ -668,8 +703,8 @@ write_full_report <- function(result, con, dat = NULL, desc_vars = NULL,
           if (length(paths) > 0) {
             epi_list <- NULL
             if (solution_note_style == "detailed" && length(sol_list) > 1) {
-              epi_info <- identify_epi(sol_list)
-              epi_list <- epi_info$epi
+              epi_info <- identify_common_terms(sol_list)
+              epi_list <- epi_info$common_terms
             }
             chart <- config_chart_from_paths(
               paths,
@@ -699,8 +734,8 @@ write_full_report <- function(result, con, dat = NULL, desc_vars = NULL,
     # ---- Settings for Reproducibility ----
     writeLines("#### Settings (for reproducibility)\n", con)
     writeLines("```", con)
-    if (!is.null(det$thrX_vec)) {
-      writeLines(paste0("thrX: ", paste(det$thrX_vec, collapse = ", ")), con)
+    if (length(thr_all) > 0) {
+      writeLines(paste0("thrX: ", format_thresholds(thr_all)), con)
     }
     if (!is.null(det$thrY)) {
       writeLines(paste0("thrY: ", det$thrY), con)
@@ -742,7 +777,7 @@ write_full_report <- function(result, con, dat = NULL, desc_vars = NULL,
     PRI = numeric(0),
     covS = numeric(0),
     n_solutions = integer(0),
-    N_Essential = integer(0),
+    N_Common = integer(0),
     stringsAsFactors = FALSE
   )
   
@@ -766,7 +801,7 @@ write_full_report <- function(result, con, dat = NULL, desc_vars = NULL,
         PRI = NA,
         covS = NA,
         n_solutions = 0,
-        N_Essential = 0,
+        N_Common = 0,
         stringsAsFactors = FALSE
       ))
     } else {
@@ -781,7 +816,7 @@ write_full_report <- function(result, con, dat = NULL, desc_vars = NULL,
       metrics <- extract_all_metrics(ic_for_metrics, sol)
       n_sol <- get_n_solutions(sol)
       
-      # Count essential prime implicants (i.sol first for true Intermediate).
+      # Count the common product terms (i.sol first for true Intermediate).
       # Deduplicated across prime implicant charts; see collect_unique_i_sol().
       n_essential <- 0
       sol_list <- collect_unique_i_sol(sol)
@@ -801,7 +836,7 @@ write_full_report <- function(result, con, dat = NULL, desc_vars = NULL,
         PRI = round(metrics$sol_PRI, 3),
         covS = round(metrics$sol_covS, 3),
         n_solutions = n_sol,
-        N_Essential = n_essential,
+        N_Common = n_essential,
         stringsAsFactors = FALSE
       ))
     }
@@ -871,8 +906,8 @@ write_full_report <- function(result, con, dat = NULL, desc_vars = NULL,
   # ============================================
   section_num <- section_num + 1
   writeLines(paste0("## ", section_num, ". Notes\n"), con)
-  writeLines("- **Essential Prime Implicants (EPI)**: Terms that appear in ALL equivalent solutions (M1, M2, M3...).", con)
-  writeLines("- **Selective Prime Implicants (SPI)**: Terms that appear in some but not all solutions.", con)
+  writeLines("- **Common product terms** (N_Common): Product terms that appear in every minimal solution (M1, M2, M3...). They are not necessarily essential prime implicants in the Boolean sense.", con)
+  writeLines("- **Other product terms**: Terms that appear in some but not all minimal solutions.", con)
   writeLines("- **Unique Terms**: Terms that appear only in one specific solution.", con)
   writeLines("- **inclS**: Solution consistency (sufficiency).", con)
   writeLines("- **covS**: Solution coverage.", con)
@@ -923,7 +958,8 @@ write_simple_report <- function(result, con, include_chart = TRUE,
   
   # 1. Summary Table
   writeLines("## Summary\n", con)
-  writeLines(df_to_md_table(summary_df), con)
+  writeLines(df_to_md_table(report_summary_columns(summary_df)), con)
+  write_unsolved_table(summary_df, con)
   writeLines("\n", con)
   writeLines("---\n", con)
   
@@ -963,14 +999,14 @@ write_simple_report <- function(result, con, include_chart = TRUE,
       } else {
         writeLines(paste0("**Number of Solutions**: ", length(sol_list), "\n"), con)
         
-        # Essential prime implicants
+        # Common product terms
         sol_terms <- lapply(sol_list, function(x) {
           if (is.character(x)) x else unlist(strsplit(paste(x, collapse = " + "), " \\+ "))
         })
         essential_terms <- Reduce(intersect, sol_terms)
         
         if (length(essential_terms) > 0) {
-          writeLines(paste0("**Essential (EPI)**: ", escape_md(paste(essential_terms, collapse = " + ")), "\n"), con)
+          writeLines(paste0("**Common product terms**: ", escape_md(paste(essential_terms, collapse = " + ")), "\n"), con)
         }
         
         # List all solutions briefly
@@ -1032,8 +1068,8 @@ write_simple_report <- function(result, con, include_chart = TRUE,
           if (length(paths) > 0) {
             epi_list <- NULL
             if (solution_note_style == "detailed" && length(sol_list) > 1) {
-              epi_info <- identify_epi(sol_list)
-              epi_list <- epi_info$epi
+              epi_info <- identify_common_terms(sol_list)
+              epi_list <- epi_info$common_terms
             }
             chart <- config_chart_from_paths(
               paths,
@@ -1074,4 +1110,77 @@ write_simple_report <- function(result, con, include_chart = TRUE,
   writeLines("Ensure that solution expressions, consistency, and coverage values match before publishing.", con)
   writeLines("\n", con)
   writeLines("*Report generated by ThSQCA package (https://github.com/im-research-yt/ThSQCA)*", con)
+}
+
+
+#' Columns of the summary table shown in reports
+#'
+#' Drops the columns added in 2.1.0 that would make the Markdown table hard
+#' to read: \code{reason} (QCA's full message) and the numeric
+#' \code{thr_<condition>} columns, which repeat the threshold text column.
+#' The \code{status} column is kept.
+#'
+#' @param df Summary data frame.
+#' @return Data frame.
+#' @keywords internal
+#' @noRd
+report_summary_columns <- function(df) {
+  drop <- c("reason", grep("^thr_", names(df), value = TRUE))
+  df[, setdiff(names(df), drop), drop = FALSE]
+}
+
+
+#' Settings without a solution, with QCA's reason
+#'
+#' Writes a short table of the settings whose status is \code{"trivial"},
+#' \code{"timeout"} or \code{"error"}, with the reason recorded by the sweep.
+#' Settings with status \code{"no_solution"} are not listed: their reason is
+#' always that nothing could be minimized. Nothing is written for results
+#' without a status column (saved with versions before 2.1.0).
+#'
+#' @param df Summary data frame.
+#' @param con Connection.
+#' @keywords internal
+#' @noRd
+write_unsolved_table <- function(df, con) {
+  if (is.null(df$status)) return(invisible(NULL))
+  keep <- df$status %in% c("trivial", "timeout", "error")
+  if (!any(keep)) return(invisible(NULL))
+  id_cols <- intersect(c("combo_id", "thrY", "threshold", "thrX"), names(df))
+  out <- df[keep, c(id_cols, "status", "reason"), drop = FALSE]
+  rownames(out) <- NULL
+  writeLines("\n**Settings without a solution**\n", con)
+  writeLines(df_to_md_table(out), con)
+  writeLines("\n", con)
+  invisible(NULL)
+}
+
+#' Thresholds of every condition for one setting
+#'
+#' \code{thrX_full} (2.1.0) when present, otherwise \code{thrX_vec}.
+#' @keywords internal
+#' @noRd
+report_thresholds <- function(det) {
+  thr <- det$thrX_full
+  if (is.null(thr)) thr <- det$thrX_vec
+  if (is.null(thr)) numeric(0) else thr
+}
+
+#' Format thresholds as "X1=7, X2=pre-calibrated"
+#' @keywords internal
+#' @noRd
+format_thresholds <- function(thr) {
+  vals <- ifelse(is.na(thr), "pre-calibrated", as.character(thr))
+  if (is.null(names(thr))) return(paste(vals, collapse = ", "))
+  paste(names(thr), vals, sep = "=", collapse = ", ")
+}
+
+#' Conditions of the analysis for the detailed report
+#' @keywords internal
+#' @noRd
+report_conditions <- function(params, det) {
+  conds <- params$conditions
+  if (is.null(conds)) conds <- params$Xvars
+  if (is.null(conds)) conds <- names(report_thresholds(det))
+  if (is.null(conds)) character(0) else conds
 }

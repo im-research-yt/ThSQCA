@@ -58,7 +58,7 @@ test_that("oracle: fit measures stay inside their mathematical bounds", {
     if (any(sm$covS[ok] < -1e-9 | sm$covS[ok] > 1 + 1e-9)) problems <- c(problems, paste(tag, "covS outside [0, 1]"))
     if (any(sm$inclS[ok] > 1 + 1e-9)) problems <- c(problems, paste(tag, "inclS above 1"))
     if (any(sm$inclS[ok] < 0.8 - 1e-6)) problems <- c(problems, paste(tag, "inclS below incl.cut = 0.8"))
-    if (any(is.na(sm$inclS[sm$expression != "No solution"]))) {
+    if (any(is.na(sm$inclS[!sm$expression %in% c("No solution", "Trivial solution (all configurations used)")]))) {
       problems <- c(problems, paste(tag, "a solution is reported without inclS"))
     }
   }

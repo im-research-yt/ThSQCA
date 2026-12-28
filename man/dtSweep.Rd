@@ -16,10 +16,13 @@ dtSweep(
   incl.cut = 0.8,
   n.cut = 1,
   pri.cut = 0,
-  extract_mode = c("first", "all", "essential"),
+  extract_mode = c("first", "all", "essential", "common"),
   return_details = TRUE,
   Yvar = NULL,
-  Xvars = NULL
+  Xvars = NULL,
+  thrX_default = NULL,
+  timeout = NULL,
+  verbose = NULL
 )
 }
 \arguments{
@@ -67,7 +70,12 @@ Use \code{"?"} to include logical remainders for \strong{parsimonious}
 \item{pri.cut}{PRI cutoff for \code{minimize}.}
 
 \item{extract_mode}{Character. How to handle multiple solutions:
-\code{"first"} (default), \code{"all"}, or \code{"essential"}.
+\code{"first"} (default), \code{"all"}, \code{"common"} (2.1.0) or
+\code{"essential"}. \code{"common"} reports the product terms common to
+all minimal solutions, with the columns \code{non_common_terms} and
+\code{unique_terms}; \code{"essential"} is the former name of the same
+computation, kept for compatibility with the columns
+\code{selective_terms} and \code{unique_terms}.
 See \code{\link{qca_extract}} for details.}
 
 \item{return_details}{Logical. If \code{TRUE} (default), returns both
@@ -76,6 +84,26 @@ summary and detailed objects for use with \code{generate_report()}.}
 \item{Yvar}{Deprecated. Use \code{outcome} instead.}
 
 \item{Xvars}{Deprecated. Use \code{conditions} instead.}
+
+\item{thrX_default}{Numeric or \code{NULL}. Threshold used to binarize any
+condition that is neither in \code{sweep_list_X} nor in
+\code{pre_calibrated} (added in 2.1.0, as in \code{ctSweepM()}). With
+\code{NULL} (default) every such condition must be listed, and the call
+stops otherwise.}
+
+\item{timeout}{\code{NULL} (default) or a positive number of seconds.
+When given, each call of \code{QCA::minimize()} runs in a separate R
+process (package \pkg{callr}) and is stopped after this many seconds; the
+setting is then reported with status \code{"timeout"} and the sweep
+continues. \code{NULL} applies no time limit, as in earlier versions. A
+time limit makes the results depend on the speed of the computer, so use
+it only when a minimization may not finish (for example with many
+conditions, sparse truth tables or contradictory rows).}
+
+\item{verbose}{\code{NULL} (default), \code{TRUE} or \code{FALSE}.
+Whether to report the number of threshold settings and show a progress
+bar. \code{NULL} shows them in interactive sessions when there are 500
+or more settings.}
 }
 \value{
 If \code{return_details = FALSE}, a data frame with columns:
@@ -87,6 +115,15 @@ If \code{return_details = FALSE}, a data frame with columns:
   \item \code{inclS} — solution consistency
   \item \code{covS} — solution coverage
   \item (additional columns depending on \code{extract_mode})
+  \item \code{thr_<condition>}: numeric threshold used for each condition
+    in that row (\code{NA} for pre-calibrated conditions). Added in 2.1.0.
+  \item \code{status}: \code{"ok"} (a solution was obtained),
+    \code{"no_solution"}, \code{"trivial"} (every configuration is used, so
+    the minimized expression is the constant 1; reported as
+    "Trivial solution (all configurations used)"), \code{"timeout"} or
+    \code{"error"} (QCA raised an error; see \code{reason}). Added in 2.1.0.
+  \item \code{reason}: the message from QCA for settings without a
+    solution, otherwise \code{NA}.
 }
 
 If \code{return_details = TRUE}, a list with:
@@ -111,6 +148,36 @@ Sweeps thresholds for multiple X variables and the outcome Y jointly.
 For each combination of X thresholds and each candidate Y threshold, the
 data are binarized and a crisp-set QCA is executed.
 }
+\section{Reused results}{
+
+Within one call, threshold settings that produce exactly the same
+binarized data (for example, adjacent thresholds finer than the
+resolution of the data) give the same truth table and minimization, so
+the result of the first such setting is reused for the others. The
+reported results are the same as without reuse; a message reports how
+many settings were reused. See Toyoda (2026, Section 3.2) on choosing the
+sweep resolution.
+}
+
+\section{Case-level data in the result}{
+
+With \code{return_details = TRUE}, the result keeps the binarized data
+of every case (\code{details[[i]]$dat_bin}) and the truth table objects,
+which also hold case-level data. Do not share or publish the result
+object itself when the data are confidential; share the summary table or
+use \code{return_details = FALSE}.
+}
+
+\section{Sweeping several thresholds at once}{
+
+Toyoda (2026, Section 6) notes that the practical interpretability of
+sweeps that vary two or more thresholds jointly has not been established:
+as more thresholds vary, structural overlap across the grid may become
+sparse, and the number of minimizations grows with the number of
+threshold combinations. Define the grid ex ante, start with single-variable
+sweeps, and expand the grid only while the results remain readable.
+}
+
 \examples{
 # Load sample data
 data(sample_data)
@@ -192,4 +259,9 @@ result_full <- dtSweep(
 )
 head(result_full$summary)
 }
+}
+\references{
+Toyoda, Y. (2026). Threshold-sweep QCA: threshold dependence as an
+analytical dimension. \emph{Quality & Quantity}, 60(6), 23739--23766.
+\doi{10.1007/s11135-026-03092-3}
 }

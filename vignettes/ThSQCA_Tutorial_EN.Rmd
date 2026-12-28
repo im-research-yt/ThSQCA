@@ -484,14 +484,14 @@ choose, state the solution type, `incl.cut`, `n.cut` and `dir.exp` in your
 methods section. Because the sweep repeats the analysis at every threshold,
 the chosen type applies to all rows.
 
-# Multiple equivalent solutions
+# Multiple minimal solutions
 
 Look again at the parsimonious result at `RNW >= 5`: the table showed
 `TRU + SUP`, but the `n_solutions` column of the sweep summary reads 2. The
 shortening of `TRU*PRC` can go two ways: to `TRU` (assuming row 5 is
 sufficient) or to `PRC` (assuming the other remainder, `PRC` alone, is
 sufficient). Both choices fit the observed data equally well, so QCA returns
-two equivalent models. Sweeps signal this with a warning and with the
+two minimal solutions (models). Sweeps signal this with a warning and with the
 `n_solutions` column.
 
 ## `extract_mode`
@@ -502,7 +502,8 @@ The argument `extract_mode` controls what the sweep table shows.
 |----------------|----------------------------------------|
 | `"first"` (default) | Model M1 only. Check `n_solutions` to see whether others exist. |
 | `"all"` | All models, for example `M1: ...; M2: ...` |
-| `"essential"` | Terms common to all models, plus extra columns for the rest |
+| `"common"` | Product terms common to all models, plus extra columns for the rest (2.1.0) |
+| `"essential"` | Former name of `"common"`, kept for compatibility |
 
 ```{r multi-all}
 res_all <- run2(include = "?", extract_mode = "all")
@@ -510,28 +511,35 @@ summary(res_all)
 ```
 
 At `RNW >= 5` the two models are `TRU + SUP` and `PRC + SUP`. The warning printed
-above says that fit measures are those of M1. Here M2 has the same values
-(`inclS` 0.967, `covS` 0.690), but in general you should check each model.
+above says that, with `extract_mode = "all"`, the fit measures describe the
+models as a whole. Here M1 and M2 have the same values (`inclS` 0.967, `covS`
+0.690), but in general you should check each model.
 
-```{r multi-essential, warning=FALSE}
-res_ess <- run2(include = "?", extract_mode = "essential")
-res_ess$summary[, c("thrY", "expression", "selective_terms", "unique_terms", "n_solutions")]
+```{r multi-common, warning=FALSE}
+res_com <- run2(include = "?", extract_mode = "common")
+res_com$summary[, c("thrY", "expression", "non_common_terms", "unique_terms", "n_solutions")]
 ```
 
-## Essential, selective and unique terms
+## Common, other and unique terms
 
 | Type | Definition | In this example (`RNW >= 5`) |
 |------|------------|------------------------------|
-| **Essential prime implicants** | Present in every model | `SUP` |
-| **Selective prime implicants** | Present in some but not all models | `TRU`, `PRC` |
+| **Common product terms** | Present in every model | `SUP` |
+| **Other product terms** | Present in some but not all models | `TRU`, `PRC` |
 | **Unique terms** | Present in only one model | M1: `TRU`; M2: `PRC` |
 
-A careful report says that `SUP` appears in every equivalent model, and that
+Common product terms are a comparison of the models that were obtained. They
+are not necessarily essential prime implicants, a Boolean notion defined on the
+prime implicant chart. Versions before 2.1.0 used that name for them; the former
+`extract_mode = "essential"` still works and returns the same values, with the
+columns `selective_terms` and `unique_terms`.
+
+A careful report says that `SUP` appears in every model, and that
 the second term is `TRU` or `PRC`, depending on which unobserved combination is
 assumed sufficient. Two cautions:
 
-- In the `"essential"` row the `inclS` and `covS` values are those of the full
-  model M1 (`SUP + TRU`), not of `SUP` alone. Alone, `SUP` has consistency
+- In the `"common"` row the `inclS` and `covS` values describe the models as a
+  whole (here the same as M1, `SUP + TRU`), not `SUP` alone. Alone, `SUP` has consistency
   0.962 and coverage 0.595.
 - Do not choose between M1 and M2 by their order in the output. When the models
   fit equally well, the data cannot separate them; theory or case knowledge has
@@ -544,7 +552,7 @@ generate_report(res_all, "ots_multiple_report.md", dat = demo2, format = "full")
 ```
 
 In the full report, the section for `RNW >= 5` lists the number of solutions,
-both models, the essential and selective terms, the unique terms and the raw
+both models, the common and other product terms, the unique terms and the raw
 QCA output. Its per-term table and configuration chart follow M1, and a note
 says so.
 
@@ -569,7 +577,10 @@ The columns of the summary table are:
 | `expression` | The minimized solution (`*` is AND, `+` is OR, `~` is negation) |
 | `inclS` | Solution consistency: how consistently the cases covered by the solution are also members of the outcome set |
 | `covS` | Solution coverage: the share of the **outcome set** that the solution accounts for |
-| `n_solutions` | Number of equivalent minimal solutions found |
+| `n_solutions` | Number of minimal solutions found |
+| `thr_<condition>` | (`ctSweepM()`, `dtSweep()`) Numeric threshold used for each condition; `NA` for pre-calibrated conditions |
+| `status` | `"ok"`, `"no_solution"`, `"trivial"` (every configuration is used, so the minimized expression is the constant 1), `"timeout"` or `"error"` |
+| `reason` | QCA's message for settings without a solution |
 
 Four points help avoid common misreadings.
 
@@ -581,11 +592,15 @@ Four points help avoid common misreadings.
 2. **Stable versus changing.** Compare `expression` across rows. Rows with the
    same expression form a stable region. A change of expression between
    adjacent rows marks a threshold transition. A solution that changes with
-   small threshold shifts is less robust.
+   small threshold shifts indicates local threshold dependence. Such changes
+   should be described as analytical features rather than automatically
+   interpreted as evidence of low robustness.
 3. **"No solution" is a technical result.** It means that, under the analysis
    settings you chose (consistency cutoff, frequency cutoff and the
    thresholds of that row), no configuration met the sufficiency criterion.
-   It does not mean that no route to the outcome exists.
+   It does not mean that no route to the outcome exists. The `status` column
+   separates it from a trivial solution (`"trivial"`: the outcome threshold is
+   so low that every configuration is used) and from QCA errors (`"error"`).
 4. **Coverage is relative to a changing set.** When the outcome threshold rises,
    the outcome set shrinks, so `covS` at `LOY >= 5` and `covS` at `LOY >= 7` are
    proportions of different sets. A larger `covS` in a later row does not mean
@@ -651,7 +666,7 @@ c(R = R.version.string,
 
 `generate_report()` writes a Markdown file. The `"simple"` format suits a main
 text or an appendix. The `"full"` format includes truth tables and fit measures
-for every setting, essential and selective terms, and configuration charts, and
+for every setting, the common product terms, and configuration charts, and
 suits supplementary material.
 
 ```{r report, eval=FALSE}
@@ -689,7 +704,7 @@ Symbol sets are `"unicode"` (default), `"ascii"` for maximum compatibility, and
 cat(config_chart_from_paths(paths, symbol_set = "ascii"))
 ```
 
-When a threshold has several equivalent solutions, a chart with one block per
+When a threshold has several minimal solutions, a chart with one block per
 solution is available:
 
 ```{r chart-multi}
@@ -746,7 +761,7 @@ Some habits make the wording safer:
 - Do not generalize from the path counts of a few rows (the number of
   configurations need not fall steadily as a threshold rises).
 - State coverage as a proportion of the **outcome set** at that threshold.
-- When equivalent solutions exist, report all of them or the essential terms,
+- When multiple minimal solutions exist, report all of them or the common product terms,
   not only M1.
 
 # Core and peripheral conditions (Fiss, 2011)
@@ -871,9 +886,9 @@ whole sweep, and say where the structure is stable and where it changes. If you
 also give one headline result, choose its thresholds on substantive grounds
 before looking at the sweep, and state that the results are threshold-sensitive.
 
-**The sweep prints a warning about multiple solutions.** Equivalent models exist
-at one or more thresholds; see "Multiple equivalent solutions". Use
-`extract_mode = "all"` or `"essential"` and `generate_report()`.
+**The sweep prints a warning about multiple solutions.** Several minimal
+solutions exist at one or more thresholds; see "Multiple minimal solutions". Use
+`extract_mode = "all"` or `"common"` and `generate_report()`.
 
 **Where to find help.** Questions and bug reports are welcome at
 <https://github.com/im-research-yt/ThSQCA/issues>.
@@ -898,6 +913,9 @@ checked against the QCA package.
 - Oana, I.-E., & Schneider, C. Q. (2024). A robustness test protocol for applied
   QCA: Theory and R software application. *Sociological Methods & Research*,
   53(1), 57-88. DOI: [10.1177/00491241211036158](https://doi.org/10.1177/00491241211036158)
+- Toyoda, Y. (2026). Threshold-sweep QCA: threshold dependence as an
+  analytical dimension. *Quality & Quantity*, 60(6), 23739–23766. DOI:
+  [10.1007/s11135-026-03092-3](https://doi.org/10.1007/s11135-026-03092-3)
 - Toyoda, Y. (2026). ThSQCA: Reproducible threshold-sweep workflows for QCA in
   R. *SocArXiv*. DOI: [10.31235/osf.io/yb8xs_v1](https://doi.org/10.31235/osf.io/yb8xs_v1)
 

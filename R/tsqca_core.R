@@ -258,9 +258,15 @@ get_n_solutions <- function(sol) {
 #'   \itemize{
 #'     \item \code{"first"} - return only the first solution (M1). Default.
 #'     \item \code{"all"} - return all solutions concatenated.
-#'     \item \code{"essential"} - return essential prime implicants (terms 
-#'       common to all solutions), plus selective prime implicants and 
-#'       solution count.
+#'     \item \code{"common"} - return the common product terms (the terms
+#'       that appear in every minimal solution), the terms that appear in
+#'       some but not all of them (\code{non_common_terms}), and the
+#'       solution count. Added in 2.1.0.
+#'     \item \code{"essential"} - the same computation under its former
+#'       name, with the columns \code{selective_terms} and
+#'       \code{unique_terms}. Kept for compatibility. The terms it returns are
+#'       common product terms, which are not necessarily essential prime
+#'       implicants in the Boolean sense.
 #'   }
 #'
 #' @return A list with elements depending on \code{extract_mode}.
@@ -269,13 +275,19 @@ get_n_solutions <- function(sol) {
 #'
 #'   For \code{"all"}: adds \code{n_solutions}.
 #'
-#'   For \code{"essential"}: adds \code{selective_terms}, \code{unique_terms},
-#'   \code{n_solutions}.
+#'   For \code{"common"}: adds \code{non_common_terms}, \code{unique_terms},
+#'   \code{n_solutions}. For \code{"essential"}: adds \code{selective_terms},
+#'   \code{unique_terms}, \code{n_solutions}.
+#'
+#'   With several minimal solutions, \code{"all"}, \code{"common"} and
+#'   \code{"essential"} report the fit of the solutions as a whole
+#'   (\code{$overall} in the QCA result), not of each model or of the common
+#'   product terms alone.
 #'
 #'   If extraction fails, returns \code{"No solution"} and \code{NA_real_}
 #'   for numeric values.
 #' @keywords internal
-qca_extract <- function(sol, extract_mode = c("first", "all", "essential")) {
+qca_extract <- function(sol, extract_mode = c("first", "all", "essential", "common")) {
   
   extract_mode <- match.arg(extract_mode)
   
@@ -289,6 +301,9 @@ qca_extract <- function(sol, extract_mode = c("first", "all", "essential")) {
     )
     if (mode == "essential") {
       base$selective_terms <- NA_character_
+      base$unique_terms     <- NA_character_
+    } else if (mode == "common") {
+      base$non_common_terms <- NA_character_
       base$unique_terms     <- NA_character_
     }
     base
@@ -484,13 +499,13 @@ qca_extract <- function(sol, extract_mode = c("first", "all", "essential")) {
     ))
   }
   
-  if (extract_mode == "essential") {
+  if (extract_mode %in% c("essential", "common")) {
     # Split each solution into terms
     sol_terms <- lapply(models, function(x) {
       unlist(strsplit(paste(x, collapse = " + "), " \\+ "))
     })
     
-    # Essential prime implicants: intersection of all solutions
+    # Common product terms: intersection of all solutions
     essential_terms <- Reduce(intersect, sol_terms)
     
     # All terms: union of all solutions
@@ -519,9 +534,11 @@ qca_extract <- function(sol, extract_mode = c("first", "all", "essential")) {
       unique_terms_str <- NA_character_
     }
     
-    # Essential expression
+    # Expression: the common product terms
     expression <- if (length(essential_terms) > 0) {
       paste(essential_terms, collapse = " + ")
+    } else if (extract_mode == "common") {
+      "No common product terms"
     } else {
       "No essential prime implicants"
     }
@@ -533,6 +550,17 @@ qca_extract <- function(sol, extract_mode = c("first", "all", "essential")) {
       NA_character_
     }
     
+    if (extract_mode == "common") {
+      return(list(
+        expression       = expression,
+        inclS            = inclS,
+        covS             = covS,
+        non_common_terms = selective_str,
+        unique_terms     = unique_terms_str,
+        n_solutions      = n_solutions
+      ))
+    }
+
     return(list(
       expression       = expression,
       inclS            = inclS,

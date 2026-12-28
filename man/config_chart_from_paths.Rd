@@ -25,7 +25,7 @@ or \code{"latex"}.}
 
 \item{condition_order}{Character vector. Optional ordering of conditions.}
 
-\item{n_sol}{Integer. Number of equivalent solutions. If > 1, a note is added
+\item{n_sol}{Integer. Number of minimal solutions. If > 1, a note is added
 explaining that multiple solutions exist and M1 is shown. Default is 1.}
 
 \item{solution_note}{Logical. Whether to add solution note when n_sol > 1.
@@ -34,7 +34,8 @@ Default is TRUE.}
 \item{solution_note_style}{Character. \code{"simple"} or \code{"detailed"}.
 Default is \code{"simple"}.}
 
-\item{epi_list}{Character vector. Essential prime implicants for detailed notes.
+\item{epi_list}{Character vector. Product terms common to all minimal
+solutions, for detailed notes. The argument keeps its former name.
 Only used when \code{solution_note_style = "detailed"}.}
 }
 \value{
@@ -58,7 +59,7 @@ cat(chart)
 chart <- config_chart_from_paths(paths, n_sol = 2)
 cat(chart)
 
-# With detailed note including EPIs
+# With detailed note including the common product terms
 chart <- config_chart_from_paths(
   paths, n_sol = 2,
   solution_note_style = "detailed",

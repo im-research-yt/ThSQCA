@@ -2,7 +2,7 @@
 % Please edit documentation in R/tsqca_config_chart.R
 \name{identify_epi}
 \alias{identify_epi}
-\title{Identify Essential Prime Implicants from multiple solutions}
+\title{Identify terms common to all solutions (former name)}
 \usage{
 identify_epi(solutions)
 }
@@ -13,14 +13,21 @@ vector of terms for one solution.}
 \value{
 List with:
   \itemize{
-    \item \code{epi} — Essential prime implicants (in all solutions)
-    \item \code{spi} — Selective prime implicants (in some solutions)
-    \item \code{n_solutions} — Number of solutions
+    \item \code{epi}: terms in every solution (common product terms)
+    \item \code{spi}: terms in some but not all solutions
+    \item \code{n_solutions}: number of solutions
   }
 }
 \description{
-Finds terms that appear in ALL solutions (EPIs) versus terms that
-appear in only some solutions (SPIs).
+Deprecated in 2.1.0 in favour of \code{\link{identify_common_terms}},
+which performs the same computation. The function and its return value
+are unchanged and remain available in the 2.x series.
+}
+\details{
+The terms returned as \code{epi} are the product terms that appear in
+every solution. They are common product terms, which are not necessarily
+essential prime implicants in the Boolean sense; the former name described
+them inaccurately.
 }
 \examples{
 solutions <- list(

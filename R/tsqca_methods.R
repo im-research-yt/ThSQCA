@@ -76,7 +76,8 @@ print.tsqca_result <- function(x, ...) {
       cat("Y thresholds swept:", paste(p$sweep_range_Y, collapse = ", "), "\n")
     }
     if (!is.null(p$sweep_list_X)) {
-      cat("X thresholds swept:", length(p$sweep_list_X), "condition(s)\n")
+      cat("X thresholds swept:", n_swept_conditions(p$sweep_list_X, p$pre_calibrated),
+          "condition(s)\n")
     }
   } else if (analysis_type == "ctSweepS_result") {
     if (!is.null(p$sweep_var)) {
@@ -90,7 +91,7 @@ print.tsqca_result <- function(x, ...) {
     }
   } else if (analysis_type == "ctSweepM_result") {
     if (!is.null(p$sweep_list)) {
-      cat("Conditions swept:", length(p$sweep_list), "\n")
+      cat("Conditions swept:", n_swept_conditions(p$sweep_list, p$pre_calibrated), "\n")
     }
     if (!is.null(p$thrY)) {
       cat("Fixed Y threshold:", p$thrY, "\n")
@@ -102,12 +103,24 @@ print.tsqca_result <- function(x, ...) {
   # Summary statistics
   df <- x$summary
   n_total <- nrow(df)
-  n_valid <- sum(df$expression != "No solution", na.rm = TRUE)
+  # Count by status (2.1.0); results saved with earlier versions have no
+  # status column and are classified from the expression.
+  st <- sweep_status(df)
+  n_valid <- sum(st == "ok")
   n_multi <- sum(df$n_solutions > 1, na.rm = TRUE)
   
   cat("Threshold settings analyzed:", n_total, "\n")
   cat("  - Valid solutions:", n_valid, "\n")
-  cat("  - No solution:", n_total - n_valid, "\n")
+  cat("  - No solution:", sum(st == "no_solution"), "\n")
+  if (any(st == "trivial")) {
+    cat("  - Trivial solution (all configurations used):", sum(st == "trivial"), "\n")
+  }
+  if (any(st == "timeout")) {
+    cat("  - Time limit reached:", sum(st == "timeout"), "\n")
+  }
+  if (any(st == "error")) {
+    cat("  - QCA error:", sum(st == "error"), "(see the 'reason' column)\n")
+  }
   
   if (n_multi > 0) {
     cat("  - Multiple solutions:", n_multi, "\n")
@@ -218,7 +231,7 @@ summary.tsqca_result <- function(object, ...) {
   # Select columns to display based on what's available
   display_cols <- intersect(
     c("thrY", "threshold", "combo_id", "thrX", 
-      "expression", "inclS", "covS", "n_solutions"),
+      "expression", "inclS", "covS", "n_solutions", "status"),
     names(df)
   )
   
@@ -239,7 +252,7 @@ summary.tsqca_result <- function(object, ...) {
   # Notes
   n_multi <- sum(df$n_solutions > 1, na.rm = TRUE)
   if (n_multi > 0) {
-    cat("Note:", n_multi, "threshold setting(s) had multiple solutions.\n")
+    cat("Note:", n_multi, "threshold setting(s) had multiple minimal solutions.\n")
     cat("      Use generate_report() for full details.\n")
   }
   
@@ -268,4 +281,21 @@ summary.ctSweepS_result <- function(object, ...) {
 #' @export
 summary.ctSweepM_result <- function(object, ...) {
   NextMethod()
+}
+
+
+#' Number of conditions actually swept
+#'
+#' A condition counts as swept when it has two or more distinct thresholds
+#' and is not pre-calibrated (pre-calibrated variables are used as they are).
+#'
+#' @param sweep_list Named list of thresholds.
+#' @param pre_calibrated Character vector or \code{NULL}.
+#' @return Integer.
+#' @keywords internal
+#' @noRd
+n_swept_conditions <- function(sweep_list, pre_calibrated = NULL) {
+  swept <- vapply(sweep_list, function(v) length(unique(v)) > 1, logical(1))
+  swept <- swept & !(names(sweep_list) %in% pre_calibrated)
+  sum(swept)
 }

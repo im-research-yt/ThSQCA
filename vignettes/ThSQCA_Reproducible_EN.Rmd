@@ -300,7 +300,7 @@ write.csv(res_dts$summary, file = "ThSQCA_DTS_results.csv", row.names = FALSE)
 
 # 8. Using extract_mode (New in v0.2.0)
 
-Extract all solutions or essential prime implicants for robustness analysis.
+Extract all minimal solutions, or the product terms common to all of them.
 
 ## Extract All Solutions
 ```{r, eval=FALSE}
@@ -320,9 +320,9 @@ res_all <- otSweep(
 head(res_all$summary)
 ```
 
-## Extract Essential Prime Implicants
+## Extract the Common Product Terms
 ```{r, eval=FALSE}
-res_essential <- otSweep(
+res_common <- otSweep(
   dat            = dat,
   outcome        = "Y",
   conditions     = c("X1", "X2", "X3"),
@@ -330,12 +330,12 @@ res_essential <- otSweep(
   thrX           = thrX_vec,
   include        = "?",           # Include logical remainders
   dir.exp        = c(1, 1, 1),    # Intermediate solution
-  extract_mode   = "essential",
+  extract_mode   = "common",
   return_details = TRUE
 )
 
-# View results with essential prime implicants, selective terms, and unique terms
-head(res_essential$summary)
+# View the common product terms, the other terms (non_common_terms) and the unique terms
+head(res_common$summary)
 ```
 
 ---
@@ -446,6 +446,7 @@ generate_report(result, "report.md", dat = dat, chart_symbol_set = "latex")
 
 For more information on ThS-QCA methodology, see:
 
+- Toyoda, Y. (2026). Threshold-sweep QCA: threshold dependence as an analytical dimension. *Quality & Quantity*, 60(6), 23739–23766. DOI: [10.1007/s11135-026-03092-3](https://doi.org/10.1007/s11135-026-03092-3)
 - Ragin, C. C. (2008). *Redesigning Social Inquiry: Fuzzy Sets and Beyond*. University of Chicago Press. DOI: [10.7208/chicago/9780226702797.001.0001](https://doi.org/10.7208/chicago/9780226702797.001.0001)
 - Duşa, A. (2019). *QCA with R: A Comprehensive Resource*. Springer. DOI: [10.1007/978-3-319-75668-4](https://doi.org/10.1007/978-3-319-75668-4)
 - Oana, I.-E., & Schneider, C. Q. (2024). A Robustness Test Protocol for Applied QCA: Theory and R Software Application. *Sociological Methods & Research*, 53(1), 57–88. DOI: [10.1177/00491241211036158](https://doi.org/10.1177/00491241211036158)

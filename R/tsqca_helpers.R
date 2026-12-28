@@ -278,8 +278,8 @@ df_to_md_table <- function(df, digits = 3) {
 #' @return Character vector of terms.
 #' @keywords internal
 split_solution_terms <- function(solution) {
-  if (is.null(solution) || is.na(solution) || solution == "" || 
-      solution == "No solution" || solution == "No essential prime implicants") {
+  if (is.null(solution) || length(solution) == 0 ||
+      !is_solution_expression(solution[1])) {
     return(character(0))
   }
   trimws(unlist(strsplit(solution, " \\+ ")))
@@ -410,7 +410,7 @@ format_qca_solution <- function(solution, var_names, use_tilde = TRUE) {
     return("")
   }
   
-  if (solution == "No solution" || solution == "No essential prime implicants") {
+  if (!is_solution_expression(solution)) {
     return(solution)
   }
   
@@ -489,7 +489,7 @@ extract_terms <- function(solutions, var_names, use_tilde = TRUE) {
   
   # Split into terms
   all_terms <- unlist(lapply(formatted, function(sol) {
-    if (sol == "" || sol == "No solution" || sol == "No essential prime implicants") {
+    if (!is_solution_expression(sol)) {
       return(character(0))
     }
     trimws(unlist(strsplit(sol, " \\+ ")))

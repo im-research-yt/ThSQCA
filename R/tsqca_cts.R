@@ -44,12 +44,25 @@
 #' @param n.cut Frequency cutoff for \code{truthTable}.
 #' @param pri.cut PRI cutoff for \code{minimize}.
 #' @param extract_mode Character. How to handle multiple solutions:
-#'   \code{"first"} (default), \code{"all"}, or \code{"essential"}.
+#'   \code{"first"} (default), \code{"all"}, \code{"common"} (2.1.0) or
+#'   \code{"essential"}. \code{"common"} reports the product terms common to
+#'   all minimal solutions, with the columns \code{non_common_terms} and
+#'   \code{unique_terms}; \code{"essential"} is the former name of the same
+#'   computation, kept for compatibility with the columns
+#'   \code{selective_terms} and \code{unique_terms}.
 #'   See \code{\link{qca_extract}} for details.
 #' @param return_details Logical. If \code{TRUE} (default), returns both
 #'   summary and detailed objects for use with \code{generate_report()}.
 #' @param Yvar Deprecated. Use \code{outcome} instead.
 #' @param Xvars Deprecated. Use \code{conditions} instead.
+#' @param timeout \code{NULL} (default) or a positive number of seconds.
+#'   When given, each call of \code{QCA::minimize()} runs in a separate R
+#'   process (package \pkg{callr}) and is stopped after this many seconds; the
+#'   setting is then reported with status \code{"timeout"} and the sweep
+#'   continues. \code{NULL} applies no time limit, as in earlier versions. A
+#'   time limit makes the results depend on the speed of the computer, so use
+#'   it only when a minimization may not finish (for example with many
+#'   conditions, sparse truth tables or contradictory rows).
 #'
 #' @return
 #' If \code{return_details = FALSE}, a data frame with columns:
@@ -59,6 +72,13 @@
 #'   \item \code{inclS} — solution consistency
 #'   \item \code{covS} — solution coverage
 #'   \item (additional columns depending on \code{extract_mode})
+#'   \item \code{status}: \code{"ok"} (a solution was obtained),
+#'     \code{"no_solution"}, \code{"trivial"} (every configuration is used, so
+#'     the minimized expression is the constant 1; reported as
+#'     "Trivial solution (all configurations used)"), \code{"timeout"} or
+#'     \code{"error"} (QCA raised an error; see \code{reason}). Added in 2.1.0.
+#'   \item \code{reason}: the message from QCA for settings without a
+#'     solution, otherwise \code{NA}.
 #' }
 #'
 #' If \code{return_details = TRUE}, a list with:
@@ -76,6 +96,27 @@
 #' \code{inherits(result, "data.frame")} (or simply always pass
 #' \code{return_details = TRUE}) rather than assuming \code{result$summary}
 #' exists.
+#'
+#' @section Reused results:
+#' Within one call, threshold settings that produce exactly the same
+#' binarized data (for example, adjacent thresholds finer than the
+#' resolution of the data) give the same truth table and minimization, so
+#' the result of the first such setting is reused for the others. The
+#' reported results are the same as without reuse; a message reports how
+#' many settings were reused. See Toyoda (2026, Section 3.2) on choosing the
+#' sweep resolution.
+#'
+#' @section Case-level data in the result:
+#' With \code{return_details = TRUE}, the result keeps the binarized data
+#' of every case (\code{details[[i]]$dat_bin}) and the truth table objects,
+#' which also hold case-level data. Do not share or publish the result
+#' object itself when the data are confidential; share the summary table or
+#' use \code{return_details = FALSE}.
+#'
+#' @references
+#' Toyoda, Y. (2026). Threshold-sweep QCA: threshold dependence as an
+#' analytical dimension. \emph{Quality & Quantity}, 60(6), 23739--23766.
+#' \doi{10.1007/s11135-026-03092-3}
 #'
 #' @importFrom QCA truthTable minimize
 #' @export
@@ -157,9 +198,10 @@ ctSweepS <- function(dat,
                      pre_calibrated = NULL,
                      dir.exp = NULL, include = "",
                      incl.cut = 0.8, n.cut = 1, pri.cut = 0,
-                     extract_mode = c("first", "all", "essential"),
+                     extract_mode = c("first", "all", "essential", "common"),
                      return_details = TRUE,
-                     Yvar = NULL, Xvars = NULL) {
+                     Yvar = NULL, Xvars = NULL,
+                     timeout = NULL) {
   
   # === Backward compatibility for deprecated arguments ===
   if (!is.null(Yvar) && is.null(outcome)) {
@@ -198,6 +240,7 @@ ctSweepS <- function(dat,
   }
   
   extract_mode <- match.arg(extract_mode)
+  check_timeout(timeout)
   
   if (!sweep_var %in% conditions) {
     stop("sweep_var must be one of conditions.")
@@ -213,11 +256,11 @@ ctSweepS <- function(dat,
     stringsAsFactors = FALSE
   )
   
-  # Add columns based on extract_mode
-  if (extract_mode == "essential") {
-    df_out$selective_terms <- character(0)
-    df_out$unique_terms     <- character(0)
-  }
+  # Add columns based on extract_mode, then the status columns (2.1.0)
+  term_cols <- mode_term_columns(extract_mode)
+  for (cc in term_cols) df_out[[cc]] <- character(0)
+  df_out$status <- character(0)
+  df_out$reason <- character(0)
   
   details_list <- list()
   
@@ -239,6 +282,10 @@ ctSweepS <- function(dat,
   # Validate pre_calibrated (once, before loop)
   validate_pre_calibrated(pre_calibrated, conditions, dat)
 
+  cache <- new_sweep_cache()
+  trivial_labels <- character(0)
+  outcome_tt <- if (negate_outcome) "~Y" else "Y"
+
   for (thr in sweep_range) {
     
     # vector of thresholds for all X
@@ -253,118 +300,31 @@ ctSweepS <- function(dat,
       pre_calibrated = pre_calibrated
     )
     
-    # Determine outcome string for truthTable (with ~ if negated)
-    outcome_tt <- if (negate_outcome) "~Y" else "Y"
-    
-    # Truth table (wrapped in try to handle errors)
-    tt <- quiet_try(
-      QCA::truthTable(
-        dat_bin,
-        outcome    = outcome_tt,
-        conditions = conditions,
-        show.cases = FALSE,
-        incl.cut1  = incl.cut,
-        n.cut      = n.cut,
-        pri.cut    = pri.cut
-      ),
-      silent = TRUE
-    )
-    
-    if (inherits(tt, "try-error")) {
-      sweep_fails <- c(sweep_fails, paste0("X thr=", thr, " (truthTable): ", sweep_failure_message(tt)))
-      new_row <- data.frame(
-        threshold   = thr,
-        expression  = "No solution",
-        inclS       = NA_real_,
-        covS        = NA_real_,
-        n_solutions = 0L,
-        stringsAsFactors = FALSE
-      )
-      
-      if (extract_mode == "essential") {
-        new_row$selective_terms <- NA_character_
-        new_row$unique_terms     <- NA_character_
-      }
-      
-      df_out <- rbind(df_out, new_row)
-      
-      if (return_details) {
-        details_list[[as.character(thr)]] <- list(
-          threshold   = thr,
-          thrX_vec    = thrX_vec,
-          truth_table = NULL,
-          solution    = NULL,
-          dat_bin     = NULL
-        )
-      }
-      next
-    }
-    
-    # Minimize (wrapped in try to handle errors)
-    tt <- sanitize_truthtable(tt)  # QCA 3.25 guard: char incl/PRI + '-' remainders
-    sol <- quiet_try(
-      QCA::minimize(
-        tt,
-        include    = include,
-        dir.exp    = local_dir.exp,
-        details    = TRUE,
-        show.cases = FALSE,
-        pri.cut    = pri.cut
-      ),
-      silent = TRUE
-    )
-    
-    if (inherits(sol, "try-error")) {
-      sweep_fails <- c(sweep_fails, paste0("X thr=", thr, " (minimize): ", sweep_failure_message(sol)))
-      new_row <- data.frame(
-        threshold   = thr,
-        expression  = "No solution",
-        inclS       = NA_real_,
-        covS        = NA_real_,
-        n_solutions = 0L,
-        stringsAsFactors = FALSE
-      )
-      
-      if (extract_mode == "essential") {
-        new_row$selective_terms <- NA_character_
-        new_row$unique_terms     <- NA_character_
-      }
-      
-      df_out <- rbind(df_out, new_row)
-      
-      if (return_details) {
-        details_list[[as.character(thr)]] <- list(
-          threshold   = thr,
-          thrX_vec    = thrX_vec,
-          truth_table = tt,
-          solution    = NULL,
-          dat_bin     = dat_bin
-        )
-      }
-      next
-    }
-    
-    sol_info <- qca_extract(sol, extract_mode = extract_mode)
+    cell <- sweep_cell(dat_bin, outcome_tt, conditions,
+                       incl.cut, n.cut, pri.cut, include, local_dir.exp,
+                       extract_mode, timeout = timeout, cache = cache,
+                       keep_objects = return_details)
+    label <- paste0("X thr=", thr)
+    sweep_fails <- c(sweep_fails, sweep_fail_line(label, cell))
+    if (cell$status == "trivial") trivial_labels <- c(trivial_labels, label)
+    v <- sweep_row_values(cell, extract_mode)
     
     # Track multiple solutions
-    if (sol_info$n_solutions > 1) {
+    if (v$n_solutions > 1) {
       multi_sol_thresholds <- c(multi_sol_thresholds, thr)
     }
     
-    # Build result row based on extract_mode
     new_row <- data.frame(
       threshold   = thr,
-      expression  = sol_info$expression,
-      inclS       = sol_info$inclS,
-      covS        = sol_info$covS,
-      n_solutions = sol_info$n_solutions,
+      expression  = v$expression,
+      inclS       = v$inclS,
+      covS        = v$covS,
+      n_solutions = v$n_solutions,
       stringsAsFactors = FALSE
     )
-    
-    if (extract_mode == "essential") {
-      new_row$selective_terms <- sol_info$selective_terms
-      new_row$unique_terms     <- sol_info$unique_terms
-    }
+    for (cc in term_cols) new_row[[cc]] <- v[[cc]]
+    new_row$status <- v$status
+    new_row$reason <- v$reason
     
     df_out <- rbind(df_out, new_row)
     
@@ -372,9 +332,11 @@ ctSweepS <- function(dat,
       details_list[[as.character(thr)]] <- list(
         threshold   = thr,
         thrX_vec    = thrX_vec,
-        truth_table = tt,
-        solution    = sol,
-        dat_bin     = dat_bin
+        thrX_full   = full_thresholds(conditions, thrX_vec, pre_calibrated),
+        truth_table = cell$tt,
+        solution    = cell$sol,
+        dat_bin     = if (identical(cell$stage, "truthTable")) NULL else dat_bin,
+        status      = cell$status
       )
     }
   }
@@ -383,17 +345,15 @@ ctSweepS <- function(dat,
   
   # Issue warning for multiple solutions
   if (length(multi_sol_thresholds) > 0) {
-    warning(
-      "Multiple equivalent solutions exist for threshold = ",
-      paste(multi_sol_thresholds, collapse = ", "),
-      " (n_solutions > 1). ",
-      "Only the first solution (M1) and its fit metrics are shown. ",
-      "Use generate_report() for full analysis.",
-      call. = FALSE
+    warn_multiple_solutions(
+      paste0("threshold = ", paste(multi_sol_thresholds, collapse = ", ")),
+      extract_mode
     )
   }
   
+  warn_trivial(trivial_labels)
   warn_sweep_failures(sweep_fails)
+  message_reuse(cache, length(sweep_range))
 
   if (return_details) {
     result <- list(
@@ -412,7 +372,8 @@ ctSweepS <- function(dat,
         n.cut = n.cut,
         pri.cut = pri.cut,
         include = include,
-        dir.exp = dir.exp  # Store original value for reproducibility
+        dir.exp = dir.exp,  # Store original value for reproducibility
+        timeout = timeout
       )
     )
     class(result) <- c("ctSweepS_result", "tsqca_result", "list")
@@ -476,12 +437,29 @@ ctSweepS <- function(dat,
 #' @param n.cut Frequency cutoff for \code{truthTable}.
 #' @param pri.cut PRI cutoff for \code{minimize}.
 #' @param extract_mode Character. How to handle multiple solutions:
-#'   \code{"first"} (default), \code{"all"}, or \code{"essential"}.
+#'   \code{"first"} (default), \code{"all"}, \code{"common"} (2.1.0) or
+#'   \code{"essential"}. \code{"common"} reports the product terms common to
+#'   all minimal solutions, with the columns \code{non_common_terms} and
+#'   \code{unique_terms}; \code{"essential"} is the former name of the same
+#'   computation, kept for compatibility with the columns
+#'   \code{selective_terms} and \code{unique_terms}.
 #'   See \code{\link{qca_extract}} for details.
 #' @param return_details Logical. If \code{TRUE} (default), returns both
 #'   summary and detailed objects for use with \code{generate_report()}.
 #' @param Yvar Deprecated. Use \code{outcome} instead.
 #' @param Xvars Deprecated. Use \code{conditions} instead.
+#' @param timeout \code{NULL} (default) or a positive number of seconds.
+#'   When given, each call of \code{QCA::minimize()} runs in a separate R
+#'   process (package \pkg{callr}) and is stopped after this many seconds; the
+#'   setting is then reported with status \code{"timeout"} and the sweep
+#'   continues. \code{NULL} applies no time limit, as in earlier versions. A
+#'   time limit makes the results depend on the speed of the computer, so use
+#'   it only when a minimization may not finish (for example with many
+#'   conditions, sparse truth tables or contradictory rows).
+#' @param verbose \code{NULL} (default), \code{TRUE} or \code{FALSE}.
+#'   Whether to report the number of threshold settings and show a progress
+#'   bar. \code{NULL} shows them in interactive sessions when there are 500
+#'   or more settings.
 #'
 #' @return
 #' If \code{return_details = FALSE}, a data frame with columns:
@@ -493,6 +471,15 @@ ctSweepS <- function(dat,
 #'   \item \code{inclS} — solution consistency
 #'   \item \code{covS} — solution coverage
 #'   \item (additional columns depending on \code{extract_mode})
+#'   \item \code{thr_<condition>}: numeric threshold used for each condition
+#'     in that row (\code{NA} for pre-calibrated conditions). Added in 2.1.0.
+#'   \item \code{status}: \code{"ok"} (a solution was obtained),
+#'     \code{"no_solution"}, \code{"trivial"} (every configuration is used, so
+#'     the minimized expression is the constant 1; reported as
+#'     "Trivial solution (all configurations used)"), \code{"timeout"} or
+#'     \code{"error"} (QCA raised an error; see \code{reason}). Added in 2.1.0.
+#'   \item \code{reason}: the message from QCA for settings without a
+#'     solution, otherwise \code{NA}.
 #' }
 #'
 #' If \code{return_details = TRUE}, a list with:
@@ -510,6 +497,35 @@ ctSweepS <- function(dat,
 #' \code{inherits(result, "data.frame")} (or simply always pass
 #' \code{return_details = TRUE}) rather than assuming \code{result$summary}
 #' exists.
+#'
+#' @section Reused results:
+#' Within one call, threshold settings that produce exactly the same
+#' binarized data (for example, adjacent thresholds finer than the
+#' resolution of the data) give the same truth table and minimization, so
+#' the result of the first such setting is reused for the others. The
+#' reported results are the same as without reuse; a message reports how
+#' many settings were reused. See Toyoda (2026, Section 3.2) on choosing the
+#' sweep resolution.
+#'
+#' @section Case-level data in the result:
+#' With \code{return_details = TRUE}, the result keeps the binarized data
+#' of every case (\code{details[[i]]$dat_bin}) and the truth table objects,
+#' which also hold case-level data. Do not share or publish the result
+#' object itself when the data are confidential; share the summary table or
+#' use \code{return_details = FALSE}.
+#'
+#' @section Sweeping several thresholds at once:
+#' Toyoda (2026, Section 6) notes that the practical interpretability of
+#' sweeps that vary two or more thresholds jointly has not been established:
+#' as more thresholds vary, structural overlap across the grid may become
+#' sparse, and the number of minimizations grows with the number of
+#' threshold combinations. Define the grid ex ante, start with single-variable
+#' sweeps, and expand the grid only while the results remain readable.
+#'
+#' @references
+#' Toyoda, Y. (2026). Threshold-sweep QCA: threshold dependence as an
+#' analytical dimension. \emph{Quality & Quantity}, 60(6), 23739--23766.
+#' \doi{10.1007/s11135-026-03092-3}
 #'
 #' @importFrom QCA truthTable minimize
 #' @export
@@ -608,9 +624,10 @@ ctSweepM <- function(dat,
                      pre_calibrated = NULL,
                      dir.exp = NULL, include = "",
                      incl.cut = 0.8, n.cut = 1, pri.cut = 0,
-                     extract_mode = c("first", "all", "essential"),
+                     extract_mode = c("first", "all", "essential", "common"),
                      return_details = TRUE,
-                     Yvar = NULL, Xvars = NULL) {
+                     Yvar = NULL, Xvars = NULL,
+                     timeout = NULL, verbose = NULL) {
   
   # === Backward compatibility for deprecated arguments ===
   if (!is.null(Yvar) && is.null(outcome)) {
@@ -649,6 +666,8 @@ ctSweepM <- function(dat,
   }
   
   extract_mode <- match.arg(extract_mode)
+  check_condition_names(conditions)
+  check_timeout(timeout)
   
   # === Validate coverage of all conditions (Issue: silent "No solution") ===
   # Every condition must get a binarization threshold from somewhere: either
@@ -689,11 +708,11 @@ ctSweepM <- function(dat,
     stringsAsFactors = FALSE
   )
   
-  # Add columns based on extract_mode
-  if (extract_mode == "essential") {
-    df_out$selective_terms <- NA_character_
-    df_out$unique_terms     <- NA_character_
-  }
+  # Add columns based on extract_mode, then the status columns (2.1.0)
+  term_cols <- mode_term_columns(extract_mode)
+  for (cc in term_cols) df_out[[cc]] <- NA_character_
+  df_out$status <- NA_character_
+  df_out$reason <- NA_character_
   
   details_list <- list()
   
@@ -731,6 +750,11 @@ ctSweepM <- function(dat,
     }
   }
 
+  cache <- new_sweep_cache()
+  trivial_labels <- character(0)
+  thr_rows <- list()
+  progress <- sweep_progress(n_combos, verbose, "ctSweepM")
+
   for (i in seq_len(n_combos)) {
     
     thrX_vec <- as.numeric(combo_mat[i, ])
@@ -743,139 +767,82 @@ ctSweepM <- function(dat,
     # Note: prepare_dat_bin uses conditions (all vars); thrX_vec covers sweep_list vars only.
     # For conditions not in sweep_list, they are handled via pre_calibrated or thrX_vec lookup.
     dat_bin <- data.frame(Y = qca_bin(dat[[outcome_clean]], thrY))
+    thrX_full <- stats::setNames(rep(NA_real_, length(conditions)), conditions)
     for (x in conditions) {
       if (!is.null(pre_calibrated) && x %in% pre_calibrated) {
         dat_bin[[x]] <- dat[[x]]
       } else if (x %in% names(thrX_vec)) {
         dat_bin[[x]] <- qca_bin(dat[[x]], thrX_vec[x])
+        thrX_full[x] <- thrX_vec[x]
       } else {
         # Not swept and not pre-calibrated: fall back to thrX_default.
         # Guaranteed non-NULL here by the validation above.
         dat_bin[[x]] <- qca_bin(dat[[x]], thrX_default)
+        thrX_full[x] <- thrX_default
       }
     }
+    thr_rows[[i]] <- thrX_full
     
     # Determine outcome string for truthTable (with ~ if negated)
     outcome_tt <- if (negate_outcome) "~Y" else "Y"
     
-    tt <- quiet_try(
-      QCA::truthTable(
-        dat_bin,
-        outcome    = outcome_tt,
-        conditions = conditions,
-        show.cases = FALSE,
-        incl.cut1  = incl.cut,
-        n.cut      = n.cut,
-        pri.cut    = pri.cut
-      ),
-      silent = TRUE
-    )
-    
-    if (inherits(tt, "try-error")) {
-      sweep_fails <- c(sweep_fails, paste0("combination ", i, " (truthTable): ", sweep_failure_message(tt)))
-      df_out$threshold[i]   <- thrX_label
-      df_out$expression[i]  <- "No solution"
-      df_out$inclS[i]       <- NA_real_
-      df_out$covS[i]        <- NA_real_
-      df_out$n_solutions[i] <- 0L
-      
-      if (extract_mode == "essential") {
-        df_out$selective_terms[i] <- NA_character_
-        df_out$unique_terms[i]     <- NA_character_
-      }
-      
-      if (return_details) {
-        details_list[[i]] <- list(
-          combo_id    = i,
-          thrX_vec    = thrX_vec,
-          truth_table = NULL,
-          solution    = NULL,
-          dat_bin     = NULL
-        )
-      }
-      next
-    }
-    
-    tt <- sanitize_truthtable(tt)  # QCA 3.25 guard: char incl/PRI + '-' remainders
-    sol <- quiet_try(
-      QCA::minimize(
-        tt,
-        include    = include,
-        dir.exp    = local_dir.exp,
-        details    = TRUE,
-        show.cases = FALSE,
-        pri.cut    = pri.cut
-      ),
-      silent = TRUE
-    )
-    
-    if (inherits(sol, "try-error")) {
-      sweep_fails <- c(sweep_fails, paste0("combination ", i, " (minimize): ", sweep_failure_message(sol)))
-      df_out$threshold[i]   <- thrX_label
-      df_out$expression[i]  <- "No solution"
-      df_out$inclS[i]       <- NA_real_
-      df_out$covS[i]        <- NA_real_
-      df_out$n_solutions[i] <- 0L
-      
-      if (extract_mode == "essential") {
-        df_out$selective_terms[i] <- NA_character_
-        df_out$unique_terms[i]     <- NA_character_
-      }
-      
-      if (return_details) {
-        details_list[[i]] <- list(
-          combo_id    = i,
-          thrX_vec    = thrX_vec,
-          truth_table = tt,
-          solution    = NULL,
-          dat_bin     = dat_bin
-        )
-      }
-      next
-    }
-    
-    sol_info <- qca_extract(sol, extract_mode = extract_mode)
+    cell <- sweep_cell(dat_bin, outcome_tt, conditions,
+                       incl.cut, n.cut, pri.cut, include, local_dir.exp,
+                       extract_mode, timeout = timeout, cache = cache,
+                       keep_objects = return_details)
+    label <- paste0("combination ", i)
+    sweep_fails <- c(sweep_fails, sweep_fail_line(label, cell))
+    if (cell$status == "trivial") trivial_labels <- c(trivial_labels, label)
+    v <- sweep_row_values(cell, extract_mode)
     
     # Track multiple solutions
-    if (sol_info$n_solutions > 1) {
+    if (v$n_solutions > 1) {
       multi_sol_combos <- c(multi_sol_combos, i)
     }
     
     df_out$threshold[i]   <- thrX_label
-    df_out$expression[i]  <- sol_info$expression
-    df_out$inclS[i]       <- sol_info$inclS
-    df_out$covS[i]        <- sol_info$covS
-    df_out$n_solutions[i] <- sol_info$n_solutions
-    
-    if (extract_mode == "essential") {
-      df_out$selective_terms[i] <- sol_info$selective_terms
-      df_out$unique_terms[i]     <- sol_info$unique_terms
-    }
+    df_out$expression[i]  <- v$expression
+    df_out$inclS[i]       <- v$inclS
+    df_out$covS[i]        <- v$covS
+    df_out$n_solutions[i] <- v$n_solutions
+    for (cc in term_cols) df_out[[cc]][i] <- v[[cc]]
+    df_out$status[i] <- v$status
+    df_out$reason[i] <- v$reason
     
     if (return_details) {
       details_list[[i]] <- list(
         combo_id    = i,
         thrX_vec    = thrX_vec,
-        truth_table = tt,
-        solution    = sol,
-        dat_bin     = dat_bin
+        thrX_full   = thrX_full,
+        truth_table = cell$tt,
+        solution    = cell$sol,
+        dat_bin     = if (identical(cell$stage, "truthTable")) NULL else dat_bin,
+        status      = cell$status
       )
     }
+    progress$tick()
   }
+  progress$close()
+  
+  # Numeric threshold columns, one per condition (2.1.0). The status columns
+  # stay last.
+  status_cols <- df_out[c("status", "reason")]
+  df_out$status <- NULL
+  df_out$reason <- NULL
+  df_out <- add_threshold_columns(df_out, thr_rows, conditions, pre_calibrated)
+  df_out <- cbind(df_out, status_cols)
   
   # Issue warning for multiple solutions
   if (length(multi_sol_combos) > 0) {
-    n_multi <- length(multi_sol_combos)
-    warning(
-      "Multiple equivalent solutions exist for ", n_multi, " combination(s) ",
-      "(n_solutions > 1). ",
-      "Only the first solution (M1) and its fit metrics are shown. ",
-      "Use generate_report() for full analysis.",
-      call. = FALSE
+    warn_multiple_solutions(
+      paste0(length(multi_sol_combos), " combination(s)"),
+      extract_mode
     )
   }
   
+  warn_trivial(trivial_labels)
   warn_sweep_failures(sweep_fails)
+  message_reuse(cache, n_combos)
 
   if (return_details) {
     result <- list(
@@ -893,7 +860,8 @@ ctSweepM <- function(dat,
         n.cut = n.cut,
         pri.cut = pri.cut,
         include = include,
-        dir.exp = dir.exp  # Store original value for reproducibility
+        dir.exp = dir.exp,  # Store original value for reproducibility
+        timeout = timeout
       )
     )
     class(result) <- c("ctSweepM_result", "tsqca_result", "list")
